@@ -14,16 +14,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
@@ -31,7 +35,6 @@ jobs:
         shell: bash
         run: |
           mkdir -p app/src/main/java/com/nova/game2d
-          mkdir -p app/src/main/assets
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -79,9 +82,9 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
-                  android:theme="@android:style/Theme.Material.NoActionBar"
                   android:label="NOVA 2D ENGINE"
-                  android:usesCleartextTraffic="true">
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:hardwareAccelerated="true">
                   <activity
                       android:name=".MainActivity"
                       android:screenOrientation="landscape"
@@ -100,296 +103,390 @@ jobs:
 
           import android.app.Activity;
           import android.os.Bundle;
-          import android.webkit.WebView;
-          import android.webkit.WebSettings;
-          import android.view.View;
+          import android.graphics.*;
+          import android.view.*;
+          import android.widget.*;
+          import android.content.*;
+          import java.util.*;
 
           public class MainActivity extends Activity {
+
+              GameView game;
+              LinearLayout root;
+              LinearLayout toolbar;
+
               @Override
-              public void onCreate(Bundle b) {
+              protected void onCreate(Bundle b) {
                   super.onCreate(b);
 
-                  getWindow().getDecorView().setSystemUiVisibility(
-                      View.SYSTEM_UI_FLAG_FULLSCREEN |
-                      View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
-                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  getWindow().setFlags(
+                      1024, 1024
                   );
 
-                  WebView web = new WebView(this);
-                  WebSettings settings = web.getSettings();
-                  settings.setJavaScriptEnabled(true);
-                  settings.setDomStorageEnabled(true);
-                  settings.setAllowFileAccess(true);
+                  root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(Color.rgb(15, 20, 32));
 
-                  web.setBackgroundColor(0xff111827);
-                  setContentView(web);
-                  web.loadUrl("file:///android_asset/index.html");
-              }
-          }
-          EOF
+                  toolbar = new LinearLayout(this);
+                  toolbar.setOrientation(LinearLayout.HORIZONTAL);
+                  toolbar.setGravity(Gravity.CENTER_VERTICAL);
+                  toolbar.setBackgroundColor(Color.rgb(25, 34, 52));
 
-          cat > app/src/main/assets/index.html <<'EOF'
-          <!DOCTYPE html>
-          <html lang="tr">
-          <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-          <title>NOVA 2D ENGINE</title>
-          <style>
-          *{box-sizing:border-box}
-          body{margin:0;background:#10141e;color:#e8edf8;font-family:Arial;overflow:hidden}
-          header{height:48px;background:#171e2c;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid #303b50}
-          header b{color:#63b3ff;font-size:16px}
-          button{background:#26354b;color:white;border:1px solid #40536d;border-radius:6px;padding:9px 12px;font-weight:bold}
-          button:active{background:#1676c8}
-          .toolbar{height:52px;background:#1b2535;display:flex;align-items:center;gap:6px;padding:5px;overflow-x:auto}
-          .toolbar button{white-space:nowrap;font-size:12px}
-          main{display:flex;height:calc(100dvh - 100px)}
-          #stage{flex:1;min-width:0;position:relative;background:#090e17;overflow:hidden}
-          canvas{width:100%;height:100%;display:block;touch-action:none}
-          aside{width:175px;background:#171e2c;border-left:1px solid #303b50;padding:10px;overflow:auto}
-          aside h3{font-size:13px;color:#75bfff;margin:5px 0 12px}
-          .prop{font-size:12px;margin:10px 0;color:#aab8cb}
-          input{width:100%;margin-top:5px;background:#0d1420;color:white;border:1px solid #40536d;padding:7px;border-radius:5px}
-          #objects button{width:100%;margin:3px 0;text-align:left}
-          .active{border-color:#54b7ff;background:#174b75}
-          .small{font-size:11px;color:#8496ae}
-          #toast{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#26354b;padding:8px 14px;border-radius:8px;display:none}
-          @media(max-width:600px){aside{width:135px;padding:7px}.toolbar button{padding:8px;font-size:11px}}
-          </style>
-          </head>
-          <body>
-          <header>
-            <b>NOVA 2D ENGINE</b>
-            <span class="small" id="mode">DÜZENLEME MODU</span>
-          </header>
-          <div class="toolbar">
-            <button onclick="add('rect')">＋ Kare</button>
-            <button onclick="add('circle')">＋ Daire</button>
-            <button onclick="add('platform')">＋ Platform</button>
-            <button onclick="removeObject()">Sil</button>
-            <button onclick="togglePlay()" id="play">▶ OYNA</button>
-            <button onclick="save()">Kaydet</button>
-            <button onclick="load()">Yükle</button>
-            <button onclick="exportJSON()">JSON Dışa Aktar</button>
-            <button onclick="importJSON()">JSON İçe Aktar</button>
-          </div>
-          <main>
-            <section id="stage">
-              <canvas id="canvas"></canvas>
-              <div id="toast"></div>
-            </section>
-            <aside>
-              <h3>SAHNE NESNELERİ</h3>
-              <div id="objects"></div>
-              <hr style="border-color:#303b50">
-              <h3>NESNE AYARLARI</h3>
-              <div id="properties">Nesne seçilmedi.</div>
-            </aside>
-          </main>
-          <script>
-          const canvas=document.getElementById('canvas');
-          const ctx=canvas.getContext('2d');
-          let objects=[],selected=-1,playing=false,last=0;
-          let drag=null,scaleHandle=false;
-          let camera={x:0,y:0};
-          let colors=['#42a5f5','#ffb74d','#66bb6a','#ef5350','#ab80ff'];
+                  HorizontalScrollView scroll = new HorizontalScrollView(this);
+                  scroll.setHorizontalScrollBarEnabled(false);
+                  scroll.addView(toolbar);
 
-          function resize(){
-            const r=canvas.getBoundingClientRect();
-            const d=devicePixelRatio||1;
-            canvas.width=Math.round(r.width*d);
-            canvas.height=Math.round(r.height*d);
-            ctx.setTransform(d,0,0,d,0,0);
-            draw();
-          }
-          window.addEventListener('resize',resize);
+                  root.addView(scroll, new LinearLayout.LayoutParams(
+                      -1, 58
+                  ));
 
-          function add(type){
-            const o={type,x:120+objects.length*18,y:100+objects.length*15,
-              w:type==='platform'?180:100,h:type==='platform'?25:100,
-              color:colors[objects.length%colors.length],vx:0,vy:0};
-            objects.push(o);selected=objects.length-1;
-            updateUI();draw();
-          }
+                  game = new GameView(this);
 
-          function removeObject(){
-            if(selected<0)return;
-            objects.splice(selected,1);selected=-1;updateUI();draw();
-          }
+                  root.addView(game, new LinearLayout.LayoutParams(
+                      -1, 0, 1
+                  ));
 
-          function draw(){
-            const r=canvas.getBoundingClientRect();
-            const w=r.width,h=r.height;
-            ctx.clearRect(0,0,w,h);
-            ctx.fillStyle='#090e17';ctx.fillRect(0,0,w,h);
+                  addButton("OYUNCU +", () -> game.addPlayer());
+                  addButton("PLATFORM +", () -> game.addPlatform());
+                  addButton("SİL", () -> game.deleteSelected());
+                  addButton("TEST ET", () -> game.togglePlay());
+                  addButton("DURDUR", () -> game.stopGame());
+                  addButton("KAYDET", () -> game.save());
+                  addButton("YÜKLE", () -> game.load());
 
-            ctx.strokeStyle='#1b293b';ctx.lineWidth=1;
-            for(let x=0;x<w;x+=25){
-              ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();
-            }
-            for(let y=0;y<h;y+=25){
-              ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
-            }
-
-            objects.forEach((o,i)=>{
-              ctx.fillStyle=o.color;
-              if(o.type==='circle'){
-                ctx.beginPath();
-                ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2);
-                ctx.fill();
-              }else{
-                ctx.fillRect(o.x,o.y,o.w,o.h);
+                  setContentView(root);
               }
 
-              if(i===selected&&!playing){
-                ctx.strokeStyle='#ffffff';ctx.lineWidth=2;
-                ctx.strokeRect(o.x-2,o.y-2,o.w+4,o.h+4);
-                ctx.fillStyle='#fff';ctx.fillRect(o.x+o.w-6,o.y+o.h-6,12,12);
+              void addButton(String name, Runnable action) {
+                  Button b = new Button(this);
+                  b.setText(name);
+                  b.setTextSize(11);
+                  b.setTextColor(Color.WHITE);
+                  b.setBackgroundTintList(
+                      android.content.res.ColorStateList.valueOf(
+                          Color.rgb(42, 65, 100)
+                      )
+                  );
+
+                  b.setOnClickListener(v -> action.run());
+
+                  toolbar.addView(b, new LinearLayout.LayoutParams(
+                      -2, 52
+                  ));
               }
-            });
-          }
 
-          function pointerPos(e){
-            const r=canvas.getBoundingClientRect();
-            return {x:e.clientX-r.left,y:e.clientY-r.top};
-          }
+              class Node {
+                  float x, y, w, h;
+                  int color;
+                  String type;
 
-          canvas.addEventListener('pointerdown',e=>{
-            if(playing)return;
-            const p=pointerPos(e);
-            selected=-1;scaleHandle=false;
-
-            for(let i=objects.length-1;i>=0;i--){
-              const o=objects[i];
-              if(p.x>=o.x-8&&p.x<=o.x+o.w+8&&p.y>=o.y-8&&p.y<=o.y+o.h+8){
-                selected=i;
-                scaleHandle=p.x>o.x+o.w-18&&p.y>o.y+o.h-18;
-                drag={x:p.x,y:p.y,ox:o.x,oy:o.y,ow:o.w,oh:o.h};
-                break;
+                  Node(float x, float y, float w, float h,
+                       int color, String type) {
+                      this.x = x;
+                      this.y = y;
+                      this.w = w;
+                      this.h = h;
+                      this.color = color;
+                      this.type = type;
+                  }
               }
-            }
-            canvas.setPointerCapture(e.pointerId);
-            updateUI();draw();
-          });
 
-          canvas.addEventListener('pointermove',e=>{
-            if(!drag||selected<0||playing)return;
-            const p=pointerPos(e),o=objects[selected];
-            const dx=p.x-drag.x,dy=p.y-drag.y;
-            if(scaleHandle){
-              o.w=Math.max(20,drag.ow+dx);
-              o.h=Math.max(20,drag.oh+dy);
-            }else{
-              o.x=drag.ox+dx;o.y=drag.oy+dy;
-            }
-            updateUI();draw();
-          });
+              class GameView extends View {
 
-          canvas.addEventListener('pointerup',()=>drag=null);
-          canvas.addEventListener('pointercancel',()=>drag=null);
+                  Paint p = new Paint(3);
+                  ArrayList<Node> objects = new ArrayList<>();
 
-          function updateUI(){
-            const list=document.getElementById('objects');
-            list.innerHTML='';
-            objects.forEach((o,i)=>{
-              const b=document.createElement('button');
-              b.textContent=(i===selected?'● ':'')+o.type.toUpperCase()+' '+(i+1);
-              if(i===selected)b.className='active';
-              b.onclick=()=>{selected=i;updateUI();draw()};
-              list.appendChild(b);
-            });
+                  Node selected;
+                  boolean playing = false;
+                  boolean dragging = false;
 
-            const box=document.getElementById('properties');
-            if(selected<0){box.textContent='Nesne seçilmedi.';return;}
-            const o=objects[selected];
-            box.innerHTML='';
-            [['X','x'],['Y','y'],['Genişlik','w'],['Yükseklik','h']].forEach(([label,key])=>{
-              const div=document.createElement('div');
-              div.className='prop';
-              div.textContent=label;
-              const input=document.createElement('input');
-              input.type='number';input.value=Math.round(o[key]);
-              input.onchange=()=>{o[key]=Math.max(1,Number(input.value)||1);draw()};
-              div.appendChild(input);box.appendChild(div);
-            });
-            const color=document.createElement('input');
-            color.type='color';color.value=o.color;
-            color.oninput=()=>{o.color=color.value;draw()};
-            box.append('Renk');box.appendChild(color);
-          }
+                  float lastX, lastY;
+                  float velocityY = 0;
+                  float ground;
 
-          function togglePlay(){
-            playing=!playing;
-            document.getElementById('play').textContent=playing?'■ DURDUR':'▶ OYNA';
-            document.getElementById('mode').textContent=playing?'OYUN ÇALIŞIYOR':'DÜZENLEME MODU';
-            if(playing){selected=-1;updateUI();last=performance.now();requestAnimationFrame(loop)}
-            draw();
-          }
+                  SharedPreferences prefs;
 
-          function loop(t){
-            if(!playing)return;
-            const dt=Math.min((t-last)/16.67,2);last=t;
-            objects.forEach(o=>{
-              if(o.type==='platform')return;
-              o.vy=(o.vy||0)+0.35*dt;
-              o.y+=o.vy*dt;
-              const floor=canvas.clientHeight-o.h;
-              if(o.y>floor){o.y=floor;o.vy=0}
-            });
-            draw();requestAnimationFrame(loop);
-          }
+                  GameView(Context c) {
+                      super(c);
+                      prefs = getSharedPreferences("level", 0);
 
-          function save(){
-            localStorage.setItem('nova2d_project',JSON.stringify(objects));
-            toast('Proje kaydedildi!');
-          }
-          function load(){
-            try{
-              const data=JSON.parse(localStorage.getItem('nova2d_project')||'null');
-              if(!Array.isArray(data))throw Error();
-              objects=data;selected=-1;updateUI();draw();toast('Proje yüklendi!');
-            }catch(e){toast('Kayıt bulunamadı!')}
-          }
-          function exportJSON(){
-            const data=JSON.stringify(objects,null,2);
-            const blob=new Blob([data],{type:'application/json'});
-            const a=document.createElement('a');
-            a.href=URL.createObjectURL(blob);
-            a.download='nova2d-project.json';a.click();
-            URL.revokeObjectURL(a.href);
-          }
-          function importJSON(){
-            const text=prompt('Proje JSON verisini yapıştır:');
-            if(!text)return;
-            try{
-              const data=JSON.parse(text);
-              if(!Array.isArray(data))throw Error();
-              objects=data;selected=-1;updateUI();draw();toast('JSON içe aktarıldı!');
-            }catch(e){toast('Geçersiz JSON!')}
-          }
-          function toast(message){
-            const t=document.getElementById('toast');
-            t.textContent=message;t.style.display='block';
-            setTimeout(()=>t.style.display='none',1800);
-          }
+                      setLayerType(View.LAYER_TYPE_SOFTWARE, null);
 
-          add('rect');add('platform');selected=0;
-          resize();updateUI();
-          </script>
-          </body>
-          </html>
+                      objects.add(new Node(
+                          120, 180, 55, 75,
+                          Color.rgb(40, 180, 255), "PLAYER"
+                      ));
+
+                      objects.add(new Node(
+                          40, 420, 300, 35,
+                          Color.rgb(65, 190, 110), "PLATFORM"
+                      ));
+                  }
+
+                  void addPlayer() {
+                      if (playing) return;
+                      Node n = new Node(
+                          100, 100, 55, 75,
+                          Color.rgb(40, 180, 255), "PLAYER"
+                      );
+                      objects.add(n);
+                      selected = n;
+                      invalidate();
+                  }
+
+                  void addPlatform() {
+                      if (playing) return;
+                      Node n = new Node(
+                          180, 300, 180, 30,
+                          Color.rgb(65, 190, 110), "PLATFORM"
+                      );
+                      objects.add(n);
+                      selected = n;
+                      invalidate();
+                  }
+
+                  void deleteSelected() {
+                      if (selected != null && !playing) {
+                          objects.remove(selected);
+                          selected = null;
+                          invalidate();
+                      }
+                  }
+
+                  void togglePlay() {
+                      playing = !playing;
+                      velocityY = 0;
+                      invalidate();
+                  }
+
+                  void stopGame() {
+                      playing = false;
+                      velocityY = 0;
+                      invalidate();
+                  }
+
+                  void save() {
+                      StringBuilder data = new StringBuilder();
+
+                      for (Node n : objects) {
+                          data.append(n.x).append(",")
+                              .append(n.y).append(",")
+                              .append(n.w).append(",")
+                              .append(n.h).append(",")
+                              .append(n.color).append(",")
+                              .append(n.type).append(";");
+                      }
+
+                      prefs.edit().putString("scene", data.toString()).apply();
+                      Toast.makeText(MainActivity.this,
+                          "Sahne kaydedildi", Toast.LENGTH_SHORT).show();
+                  }
+
+                  void load() {
+                      String data = prefs.getString("scene", "");
+
+                      if (data.isEmpty()) {
+                          Toast.makeText(MainActivity.this,
+                              "Kayıt bulunamadı", Toast.LENGTH_SHORT).show();
+                          return;
+                      }
+
+                      objects.clear();
+                      selected = null;
+
+                      try {
+                          for (String item : data.split(";")) {
+                              if (item.isEmpty()) continue;
+
+                              String[] a = item.split(",");
+
+                              objects.add(new Node(
+                                  Float.parseFloat(a[0]),
+                                  Float.parseFloat(a[1]),
+                                  Float.parseFloat(a[2]),
+                                  Float.parseFloat(a[3]),
+                                  Integer.parseInt(a[4]),
+                                  a[5]
+                              ));
+                          }
+                      } catch (Exception e) {
+                          Toast.makeText(MainActivity.this,
+                              "Kayıt okunamadı", Toast.LENGTH_SHORT).show();
+                      }
+
+                      playing = false;
+                      invalidate();
+                  }
+
+                  @Override
+                  protected void onDraw(Canvas c) {
+                      super.onDraw(c);
+
+                      c.drawColor(Color.rgb(19, 27, 43));
+
+                      p.setColor(Color.rgb(38, 49, 68));
+                      p.setStrokeWidth(1);
+
+                      for (int x = 0; x < getWidth(); x += 40)
+                          c.drawLine(x, 0, x, getHeight(), p);
+
+                      for (int y = 0; y < getHeight(); y += 40)
+                          c.drawLine(0, y, getWidth(), y, p);
+
+                      ground = getHeight() - 35;
+
+                      if (playing) updatePhysics();
+
+                      for (Node n : objects) {
+                          p.setColor(n.color);
+                          p.setStyle(Paint.Style.FILL);
+
+                          c.drawRoundRect(
+                              n.x, n.y, n.x + n.w, n.y + n.h,
+                              5, 5, p
+                          );
+
+                          if (n == selected && !playing) {
+                              p.setColor(Color.WHITE);
+                              p.setStyle(Paint.Style.STROKE);
+                              p.setStrokeWidth(3);
+
+                              c.drawRect(
+                                  n.x - 4, n.y - 4,
+                                  n.x + n.w + 4, n.y + n.h + 4, p
+                              );
+
+                              p.setStyle(Paint.Style.FILL);
+                          }
+
+                          p.setColor(Color.WHITE);
+                          p.setTextSize(12);
+                          c.drawText(n.type, n.x, n.y - 8, p);
+                      }
+
+                      p.setColor(Color.WHITE);
+                      p.setTextSize(15);
+                      c.drawText(
+                          playing ? "OYUN TEST MODU" : "2D SAHNE EDITÖRÜ",
+                          15, 25, p
+                      );
+
+                      if (playing) postInvalidateDelayed(16);
+                  }
+
+                  void updatePhysics() {
+                      for (Node n : objects) {
+                          if (!n.type.equals("PLAYER")) continue;
+
+                          float oldBottom = n.y + n.h;
+
+                          velocityY += 0.65f;
+                          n.y += velocityY;
+
+                          if (n.y + n.h >= ground) {
+                              n.y = ground - n.h;
+                              velocityY = 0;
+                          }
+
+                          if (velocityY >= 0) {
+                              for (Node platform : objects) {
+                                  if (!platform.type.equals("PLATFORM"))
+                                      continue;
+
+                                  boolean horizontal =
+                                      n.x + n.w > platform.x &&
+                                      n.x < platform.x + platform.w;
+
+                                  boolean crossed =
+                                      oldBottom <= platform.y &&
+                                      n.y + n.h >= platform.y;
+
+                                  if (horizontal && crossed) {
+                                      n.y = platform.y - n.h;
+                                      velocityY = 0;
+                                  }
+                              }
+                          }
+
+                          if (n.x < 0) n.x = 0;
+                          if (n.x + n.w > getWidth())
+                              n.x = getWidth() - n.w;
+                      }
+                  }
+
+                  @Override
+                  public boolean onTouchEvent(android.view.MotionEvent e) {
+                      float x = e.getX();
+                      float y = e.getY();
+
+                      if (playing) {
+                          if (e.getAction() == MotionEvent.ACTION_DOWN ||
+                              e.getAction() == MotionEvent.ACTION_MOVE) {
+                              for (Node n : objects) {
+                                  if (n.type.equals("PLAYER")) {
+                                      n.x = x - n.w / 2;
+                                      break;
+                                  }
+                              }
+                              invalidate();
+                          }
+                          return true;
+                      }
+
+                      switch (e.getAction()) {
+                          case MotionEvent.ACTION_DOWN:
+                              selected = null;
+
+                              for (int i = objects.size() - 1; i >= 0; i--) {
+                                  Node n = objects.get(i);
+
+                                  if (x >= n.x && x <= n.x + n.w &&
+                                      y >= n.y && y <= n.y + n.h) {
+                                      selected = n;
+                                      break;
+                                  }
+                              }
+
+                              lastX = x;
+                              lastY = y;
+                              dragging = selected != null;
+                              invalidate();
+                              return true;
+
+                          case MotionEvent.ACTION_MOVE:
+                              if (dragging && selected != null) {
+                                  selected.x += x - lastX;
+                                  selected.y += y - lastY;
+
+                                  selected.x = Math.max(0, selected.x);
+                                  selected.y = Math.max(0, selected.y);
+
+                                  lastX = x;
+                                  lastY = y;
+                                  invalidate();
+                              }
+                              return true;
+
+                          case MotionEvent.ACTION_UP:
+                              dragging = false;
+                              return true;
+                      }
+
+                      return true;
+                  }
+              }
+          }
           EOF
 
       - name: Build APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          gradle --no-daemon :app:assembleDebug
 
       - name: Verify APK
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          ls -lh "$APK"
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -397,5 +494,5 @@ jobs:
           name: NOVA-2D-ENGINE-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           
