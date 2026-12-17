@@ -1,0 +1,339 @@
+name: APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+      - name: Dosyalari olustur
+        run: |
+          mkdir -p src/main/java/com/engine3d/app src/main/assets
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = '3dgameengine'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.engine3d.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.engine3d.app'
+                  minSdk 26
+                  targetSdk 29
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="3D Engine"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > src/main/java/com/engine3d/app/MainActivity.java <<'EOF'
+          package com.engine3d.app;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              private ValueCallback<Uri[]> callback;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  WebView web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (callback != null) callback.onReceiveValue(null);
+                          callback = cb;
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("*/*");
+                          startActivityForResult(i, 1);
+                          return true;
+                      }
+                  });
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == 1 && callback != null) {
+                      callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                      callback = null;
+                  }
+              }
+          }
+          EOF
+
+          cat > src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>
+          body{margin:0;overflow:hidden;background:#111;font-family:sans-serif}
+          canvas{display:block;touch-action:none}
+          #bar{position:fixed;top:0;left:0;right:0;display:flex;flex-wrap:wrap;gap:4px;padding:6px}
+          button{height:34px;border:0;border-radius:8px;background:#000a;color:#fff;padding:0 10px}
+          #msg{position:fixed;bottom:8px;left:8px;color:#fff;font-size:13px}
+          </style></head><body>
+          <div id="bar">
+          <button data-a="box">Küp</button><button data-a="sphere">Küre</button>
+          <button data-a="cylinder">Silindir</button><button data-a="light">Işık</button>
+          <button data-a="model">Model yükle</button><button data-a="translate">Taşı</button>
+          <button data-a="rotate">Döndür</button><button data-a="scale">Boyut</button>
+          <button data-a="color">Renk</button><button data-a="delete">Sil</button>
+          <button data-a="play">Oynat / Dur</button><button data-a="save">Kaydet</button>
+          <button data-a="load">Aç</button>
+          </div>
+          <input type="file" id="file" hidden>
+          <div id="msg">Nesne ekle, dokunarak seç.</div>
+          <script src="app.js"></script>
+          </body></html>
+          EOF
+
+          cat > app.js <<'EOF'
+          import * as THREE from 'three';
+          import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+          import {TransformControls} from 'three/addons/controls/TransformControls.js';
+          import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+          import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+          import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+          const msg = t => document.getElementById('msg').textContent = t;
+          window.onerror = m => msg('Hata: ' + m);
+          const renderer = new THREE.WebGLRenderer({antialias: true});
+          renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+          renderer.setSize(innerWidth, innerHeight);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          document.body.appendChild(renderer.domElement);
+
+          const scene = new THREE.Scene();
+          scene.background = new THREE.Color(0x1b2233);
+          scene.fog = new THREE.Fog(0x1b2233, 30, 80);
+          scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+          const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);
+          camera.position.set(6, 5, 8);
+
+          const sun = new THREE.DirectionalLight(0xfff0dd, 2.5);
+          sun.position.set(8, 12, 6);
+          sun.castShadow = true;
+          sun.shadow.mapSize.set(2048, 2048);
+          Object.assign(sun.shadow.camera, {left: -15, right: 15, top: 15, bottom: -15});
+          sun.shadow.camera.updateProjectionMatrix();
+          sun.shadow.bias = -0.0005;
+          const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40),
+            new THREE.MeshStandardMaterial({color: 0x556655, roughness: 0.9}));
+          ground.rotation.x = -Math.PI / 2;
+          ground.receiveShadow = true;
+          const grid = new THREE.GridHelper(40, 40);
+          grid.position.y = 0.01;
+          scene.add(sun, ground, grid);
+
+          const orbit = new OrbitControls(camera, renderer.domElement);
+          const gizmo = new TransformControls(camera, renderer.domElement);
+          gizmo.addEventListener('dragging-changed', e => orbit.enabled = !e.value);
+          scene.add(gizmo);
+
+          const GEO = {
+            box: () => new THREE.BoxGeometry(1, 1, 1),
+            sphere: () => new THREE.SphereGeometry(0.6, 48, 32),
+            cylinder: () => new THREE.CylinderGeometry(0.5, 0.5, 1.2, 48)
+          };
+          const COLORS = [0xff4444, 0xffaa22, 0x44cc66, 0x4488ff, 0xaa55ff, 0xffffff, 0x222222];
+          let items = [], selected = null, playing = false, color = 0;
+
+          function select(o) {
+            selected = o;
+            if (o) gizmo.attach(o); else gizmo.detach();
+          }
+
+          async function create(type, data, name) {
+            let obj;
+            if (GEO[type]) {
+              obj = new THREE.Mesh(GEO[type](),
+                new THREE.MeshStandardMaterial({color: 0x4488ff, metalness: 0.4, roughness: 0.3}));
+            } else if (type === 'light') {
+              obj = new THREE.Mesh(new THREE.SphereGeometry(0.2), new THREE.MeshBasicMaterial({color: 0xffdd88}));
+              obj.add(new THREE.PointLight(0xffdd88, 30));
+            } else {
+              const model = name.toLowerCase().endsWith('.obj')
+                ? new OBJLoader().parse(new TextDecoder().decode(data))
+                : (await new GLTFLoader().parseAsync(data, '')).scene;
+              const box = new THREE.Box3().setFromObject(model);
+              const size = box.getSize(new THREE.Vector3());
+              const k = 2 / Math.max(size.x, size.y, size.z);
+              const inner = new THREE.Group();
+              inner.add(model);
+              inner.scale.setScalar(k);
+              inner.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-k);
+              obj = new THREE.Group();
+              obj.add(inner);
+            }
+            if (type !== 'light') obj.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
+            obj.userData = {type, data, name};
+            obj.position.set(Math.random() * 4 - 2, type === 'light' ? 3 : 1, Math.random() * 4 - 2);
+            items.push(obj);
+            scene.add(obj);
+            select(obj);
+            return obj;
+          }
+
+          const db = () => new Promise((ok, no) => {
+            const r = indexedDB.open('engine', 1);
+            r.onupgradeneeded = () => r.result.createObjectStore('s');
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => no(r.error);
+          });
+          async function save() {
+            const list = items.map(o => ({...o.userData, p: o.position.toArray(),
+              r: [o.rotation.x, o.rotation.y, o.rotation.z], s: o.scale.toArray(),
+              c: o.material?.color.getHex()}));
+            const tx = (await db()).transaction('s', 'readwrite');
+            tx.objectStore('s').put(list, 'scene');
+            tx.oncomplete = () => msg('Kaydedildi');
+          }
+          async function load() {
+            const r = (await db()).transaction('s').objectStore('s').get('scene');
+            r.onsuccess = async () => {
+              if (!r.result) return msg('Kayıt yok');
+              items.forEach(o => scene.remove(o));
+              items = [];
+              for (const d of r.result) {
+                const o = await create(d.type, d.data, d.name);
+                o.position.fromArray(d.p);
+                o.rotation.set(...d.r);
+                o.scale.fromArray(d.s);
+                if (GEO[d.type]) o.material.color.setHex(d.c);
+              }
+              select(null);
+              msg('Sahne açıldı');
+            };
+          }
+
+          function play() {
+            playing = !playing;
+            select(null);
+            for (const o of items) {
+              if (playing) {
+                o.userData.home = o.position.clone();
+                o.userData.v = 0;
+                o.userData.h = o.position.y - new THREE.Box3().setFromObject(o).min.y;
+              } else o.position.copy(o.userData.home);
+            }
+            msg(playing ? 'Oyun çalışıyor' : 'Düzenleme modu');
+          }
+
+          const file = document.getElementById('file');
+          file.onchange = async () => {
+            const f = file.files[0];
+            if (!f) return;
+            msg('Yükleniyor...');
+            try {
+              await create('model', await f.arrayBuffer(), f.name);
+              msg(f.name + ' yüklendi');
+            } catch (e) { msg('Model açılamadı: ' + e.message); }
+            file.value = '';
+          };
+
+          document.getElementById('bar').onclick = async e => {
+            const a = e.target.dataset.a;
+            if (!a || (playing && a !== 'play')) return;
+            try {
+              if (GEO[a] || a === 'light') await create(a);
+              else if (a === 'model') file.click();
+              else if (a === 'play') play();
+              else if (a === 'save') await save();
+              else if (a === 'load') await load();
+              else if (a === 'color') {
+                if (selected && GEO[selected.userData.type]) selected.material.color.setHex(COLORS[color++ % COLORS.length]);
+              } else if (a === 'delete') {
+                scene.remove(selected);
+                items = items.filter(o => o !== selected);
+                select(null);
+              } else gizmo.setMode(a);
+            } catch (err) { msg('Hata: ' + err.message); }
+          };
+
+          let down;
+          renderer.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY, gizmo.axis]);
+          renderer.domElement.addEventListener('pointerup', e => {
+            if (playing || !down || down[2] || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+            const ray = new THREE.Raycaster();
+            ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+            let o = ray.intersectObjects(items, true)[0]?.object;
+            while (o && !items.includes(o)) o = o.parent;
+            select(o || null);
+          });
+
+          const clock = new THREE.Clock();
+          renderer.setAnimationLoop(() => {
+            const dt = Math.min(clock.getDelta(), 0.05);
+            if (playing) for (const o of items) {
+              const u = o.userData;
+              if (u.type === 'light') continue;
+              u.v -= 9.8 * dt;
+              o.position.y += u.v * dt;
+              if (o.position.y < u.h) { o.position.y = u.h; u.v *= -0.5; }
+            }
+            renderer.render(scene, camera);
+          });
+          addEventListener('resize', () => {
+            camera.aspect = innerWidth / innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(innerWidth, innerHeight);
+          });
+          EOF
+
+          npm install three@0.160.0 esbuild@0.23.1
+          npx esbuild app.js --bundle --minify --outfile=src/main/assets/app.js
+      - run: gradle assembleDebug --no-daemon
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/outputs/apk/debug/*.apk engine.apk
+          gh release create "v${{ github.run_number }}-${{ github.run_attempt }}" engine.apk --title "Engine ${{ github.run_number }}" --notes "APK"
