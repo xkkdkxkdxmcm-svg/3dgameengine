@@ -1,5 +1,5 @@
 
-name: Build Android APK
+name: 2D Game Engine APK
 
 on:
   workflow_dispatch:
@@ -14,29 +14,24 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Get repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-34 build-tools;34.0.0'
+      - uses: android-actions/setup-android@v3
 
-      - name: Install Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Create Android project
+      - name: Create 2D Engine
         shell: bash
         run: |
-          mkdir -p app/src/main/java/com/example/wifistatus
+          mkdir -p app/src/main/java/com/nova/game2d
+          mkdir -p app/src/main/assets
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -52,7 +47,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = 'WifiStatus'
+          rootProject.name = 'Nova2DEngine'
           include ':app'
           EOF
 
@@ -68,11 +63,11 @@ jobs:
           }
 
           android {
-              namespace 'com.example.wifistatus'
+              namespace 'com.nova.game2d'
               compileSdk 34
 
               defaultConfig {
-                  applicationId 'com.example.wifistatus'
+                  applicationId 'com.nova.game2d'
                   minSdk 23
                   targetSdk 34
                   versionCode 1
@@ -83,12 +78,13 @@ jobs:
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
               <application
-                  android:label="WiFi Status"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:label="NOVA 2D ENGINE"
+                  android:usesCleartextTraffic="true">
                   <activity
                       android:name=".MainActivity"
+                      android:screenOrientation="landscape"
                       android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
@@ -99,91 +95,307 @@ jobs:
           </manifest>
           EOF
 
-          cat > app/src/main/java/com/example/wifistatus/MainActivity.java <<'EOF'
-          package com.example.wifistatus;
+          cat > app/src/main/java/com/nova/game2d/MainActivity.java <<'EOF'
+          package com.nova.game2d;
 
           import android.app.Activity;
           import android.os.Bundle;
-          import android.net.*;
-          import android.graphics.Color;
-          import android.view.Gravity;
-          import android.widget.*;
+          import android.webkit.WebView;
+          import android.webkit.WebSettings;
+          import android.view.View;
 
           public class MainActivity extends Activity {
-              TextView status;
-
               @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
+              public void onCreate(Bundle b) {
+                  super.onCreate(b);
 
-                  LinearLayout layout = new LinearLayout(this);
-                  layout.setOrientation(LinearLayout.VERTICAL);
-                  layout.setGravity(Gravity.CENTER);
-                  layout.setPadding(30, 30, 30, 30);
-                  layout.setBackgroundColor(Color.rgb(15, 23, 42));
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_FULLSCREEN |
+                      View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  );
 
-                  TextView title = new TextView(this);
-                  title.setText("WIFI STATUS");
-                  title.setTextSize(30);
-                  title.setTextColor(Color.WHITE);
-                  layout.addView(title);
+                  WebView web = new WebView(this);
+                  WebSettings settings = web.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
 
-                  status = new TextView(this);
-                  status.setTextSize(22);
-                  status.setGravity(Gravity.CENTER);
-                  status.setPadding(10, 40, 10, 40);
-                  layout.addView(status);
-
-                  Button refresh = new Button(this);
-                  refresh.setText("BAĞLANTIYI YENİLE");
-                  refresh.setOnClickListener(v -> updateWifi());
-                  layout.addView(refresh);
-
-                  setContentView(layout);
-                  updateWifi();
-              }
-
-              private void updateWifi() {
-                  ConnectivityManager cm =
-                      (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-
-                  Network network = cm.getActiveNetwork();
-                  NetworkCapabilities caps = network == null
-                      ? null : cm.getNetworkCapabilities(network);
-
-                  boolean connected = caps != null &&
-                      caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-
-                  if (connected) {
-                      status.setText("Wi-Fi bağlantısı aktif");
-                      status.setTextColor(Color.GREEN);
-                  } else {
-                      status.setText("Wi-Fi bağlantısı bulunamadı");
-                      status.setTextColor(Color.RED);
-                  }
-              }
-
-              @Override
-              protected void onResume() {
-                  super.onResume();
-                  if (status != null) updateWifi();
+                  web.setBackgroundColor(0xff111827);
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
               }
           }
+          EOF
+
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="tr">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <title>NOVA 2D ENGINE</title>
+          <style>
+          *{box-sizing:border-box}
+          body{margin:0;background:#10141e;color:#e8edf8;font-family:Arial;overflow:hidden}
+          header{height:48px;background:#171e2c;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid #303b50}
+          header b{color:#63b3ff;font-size:16px}
+          button{background:#26354b;color:white;border:1px solid #40536d;border-radius:6px;padding:9px 12px;font-weight:bold}
+          button:active{background:#1676c8}
+          .toolbar{height:52px;background:#1b2535;display:flex;align-items:center;gap:6px;padding:5px;overflow-x:auto}
+          .toolbar button{white-space:nowrap;font-size:12px}
+          main{display:flex;height:calc(100dvh - 100px)}
+          #stage{flex:1;min-width:0;position:relative;background:#090e17;overflow:hidden}
+          canvas{width:100%;height:100%;display:block;touch-action:none}
+          aside{width:175px;background:#171e2c;border-left:1px solid #303b50;padding:10px;overflow:auto}
+          aside h3{font-size:13px;color:#75bfff;margin:5px 0 12px}
+          .prop{font-size:12px;margin:10px 0;color:#aab8cb}
+          input{width:100%;margin-top:5px;background:#0d1420;color:white;border:1px solid #40536d;padding:7px;border-radius:5px}
+          #objects button{width:100%;margin:3px 0;text-align:left}
+          .active{border-color:#54b7ff;background:#174b75}
+          .small{font-size:11px;color:#8496ae}
+          #toast{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#26354b;padding:8px 14px;border-radius:8px;display:none}
+          @media(max-width:600px){aside{width:135px;padding:7px}.toolbar button{padding:8px;font-size:11px}}
+          </style>
+          </head>
+          <body>
+          <header>
+            <b>NOVA 2D ENGINE</b>
+            <span class="small" id="mode">DÜZENLEME MODU</span>
+          </header>
+          <div class="toolbar">
+            <button onclick="add('rect')">＋ Kare</button>
+            <button onclick="add('circle')">＋ Daire</button>
+            <button onclick="add('platform')">＋ Platform</button>
+            <button onclick="removeObject()">Sil</button>
+            <button onclick="togglePlay()" id="play">▶ OYNA</button>
+            <button onclick="save()">Kaydet</button>
+            <button onclick="load()">Yükle</button>
+            <button onclick="exportJSON()">JSON Dışa Aktar</button>
+            <button onclick="importJSON()">JSON İçe Aktar</button>
+          </div>
+          <main>
+            <section id="stage">
+              <canvas id="canvas"></canvas>
+              <div id="toast"></div>
+            </section>
+            <aside>
+              <h3>SAHNE NESNELERİ</h3>
+              <div id="objects"></div>
+              <hr style="border-color:#303b50">
+              <h3>NESNE AYARLARI</h3>
+              <div id="properties">Nesne seçilmedi.</div>
+            </aside>
+          </main>
+          <script>
+          const canvas=document.getElementById('canvas');
+          const ctx=canvas.getContext('2d');
+          let objects=[],selected=-1,playing=false,last=0;
+          let drag=null,scaleHandle=false;
+          let camera={x:0,y:0};
+          let colors=['#42a5f5','#ffb74d','#66bb6a','#ef5350','#ab80ff'];
+
+          function resize(){
+            const r=canvas.getBoundingClientRect();
+            const d=devicePixelRatio||1;
+            canvas.width=Math.round(r.width*d);
+            canvas.height=Math.round(r.height*d);
+            ctx.setTransform(d,0,0,d,0,0);
+            draw();
+          }
+          window.addEventListener('resize',resize);
+
+          function add(type){
+            const o={type,x:120+objects.length*18,y:100+objects.length*15,
+              w:type==='platform'?180:100,h:type==='platform'?25:100,
+              color:colors[objects.length%colors.length],vx:0,vy:0};
+            objects.push(o);selected=objects.length-1;
+            updateUI();draw();
+          }
+
+          function removeObject(){
+            if(selected<0)return;
+            objects.splice(selected,1);selected=-1;updateUI();draw();
+          }
+
+          function draw(){
+            const r=canvas.getBoundingClientRect();
+            const w=r.width,h=r.height;
+            ctx.clearRect(0,0,w,h);
+            ctx.fillStyle='#090e17';ctx.fillRect(0,0,w,h);
+
+            ctx.strokeStyle='#1b293b';ctx.lineWidth=1;
+            for(let x=0;x<w;x+=25){
+              ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke();
+            }
+            for(let y=0;y<h;y+=25){
+              ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
+            }
+
+            objects.forEach((o,i)=>{
+              ctx.fillStyle=o.color;
+              if(o.type==='circle'){
+                ctx.beginPath();
+                ctx.ellipse(o.x+o.w/2,o.y+o.h/2,o.w/2,o.h/2,0,0,Math.PI*2);
+                ctx.fill();
+              }else{
+                ctx.fillRect(o.x,o.y,o.w,o.h);
+              }
+
+              if(i===selected&&!playing){
+                ctx.strokeStyle='#ffffff';ctx.lineWidth=2;
+                ctx.strokeRect(o.x-2,o.y-2,o.w+4,o.h+4);
+                ctx.fillStyle='#fff';ctx.fillRect(o.x+o.w-6,o.y+o.h-6,12,12);
+              }
+            });
+          }
+
+          function pointerPos(e){
+            const r=canvas.getBoundingClientRect();
+            return {x:e.clientX-r.left,y:e.clientY-r.top};
+          }
+
+          canvas.addEventListener('pointerdown',e=>{
+            if(playing)return;
+            const p=pointerPos(e);
+            selected=-1;scaleHandle=false;
+
+            for(let i=objects.length-1;i>=0;i--){
+              const o=objects[i];
+              if(p.x>=o.x-8&&p.x<=o.x+o.w+8&&p.y>=o.y-8&&p.y<=o.y+o.h+8){
+                selected=i;
+                scaleHandle=p.x>o.x+o.w-18&&p.y>o.y+o.h-18;
+                drag={x:p.x,y:p.y,ox:o.x,oy:o.y,ow:o.w,oh:o.h};
+                break;
+              }
+            }
+            canvas.setPointerCapture(e.pointerId);
+            updateUI();draw();
+          });
+
+          canvas.addEventListener('pointermove',e=>{
+            if(!drag||selected<0||playing)return;
+            const p=pointerPos(e),o=objects[selected];
+            const dx=p.x-drag.x,dy=p.y-drag.y;
+            if(scaleHandle){
+              o.w=Math.max(20,drag.ow+dx);
+              o.h=Math.max(20,drag.oh+dy);
+            }else{
+              o.x=drag.ox+dx;o.y=drag.oy+dy;
+            }
+            updateUI();draw();
+          });
+
+          canvas.addEventListener('pointerup',()=>drag=null);
+          canvas.addEventListener('pointercancel',()=>drag=null);
+
+          function updateUI(){
+            const list=document.getElementById('objects');
+            list.innerHTML='';
+            objects.forEach((o,i)=>{
+              const b=document.createElement('button');
+              b.textContent=(i===selected?'● ':'')+o.type.toUpperCase()+' '+(i+1);
+              if(i===selected)b.className='active';
+              b.onclick=()=>{selected=i;updateUI();draw()};
+              list.appendChild(b);
+            });
+
+            const box=document.getElementById('properties');
+            if(selected<0){box.textContent='Nesne seçilmedi.';return;}
+            const o=objects[selected];
+            box.innerHTML='';
+            [['X','x'],['Y','y'],['Genişlik','w'],['Yükseklik','h']].forEach(([label,key])=>{
+              const div=document.createElement('div');
+              div.className='prop';
+              div.textContent=label;
+              const input=document.createElement('input');
+              input.type='number';input.value=Math.round(o[key]);
+              input.onchange=()=>{o[key]=Math.max(1,Number(input.value)||1);draw()};
+              div.appendChild(input);box.appendChild(div);
+            });
+            const color=document.createElement('input');
+            color.type='color';color.value=o.color;
+            color.oninput=()=>{o.color=color.value;draw()};
+            box.append('Renk');box.appendChild(color);
+          }
+
+          function togglePlay(){
+            playing=!playing;
+            document.getElementById('play').textContent=playing?'■ DURDUR':'▶ OYNA';
+            document.getElementById('mode').textContent=playing?'OYUN ÇALIŞIYOR':'DÜZENLEME MODU';
+            if(playing){selected=-1;updateUI();last=performance.now();requestAnimationFrame(loop)}
+            draw();
+          }
+
+          function loop(t){
+            if(!playing)return;
+            const dt=Math.min((t-last)/16.67,2);last=t;
+            objects.forEach(o=>{
+              if(o.type==='platform')return;
+              o.vy=(o.vy||0)+0.35*dt;
+              o.y+=o.vy*dt;
+              const floor=canvas.clientHeight-o.h;
+              if(o.y>floor){o.y=floor;o.vy=0}
+            });
+            draw();requestAnimationFrame(loop);
+          }
+
+          function save(){
+            localStorage.setItem('nova2d_project',JSON.stringify(objects));
+            toast('Proje kaydedildi!');
+          }
+          function load(){
+            try{
+              const data=JSON.parse(localStorage.getItem('nova2d_project')||'null');
+              if(!Array.isArray(data))throw Error();
+              objects=data;selected=-1;updateUI();draw();toast('Proje yüklendi!');
+            }catch(e){toast('Kayıt bulunamadı!')}
+          }
+          function exportJSON(){
+            const data=JSON.stringify(objects,null,2);
+            const blob=new Blob([data],{type:'application/json'});
+            const a=document.createElement('a');
+            a.href=URL.createObjectURL(blob);
+            a.download='nova2d-project.json';a.click();
+            URL.revokeObjectURL(a.href);
+          }
+          function importJSON(){
+            const text=prompt('Proje JSON verisini yapıştır:');
+            if(!text)return;
+            try{
+              const data=JSON.parse(text);
+              if(!Array.isArray(data))throw Error();
+              objects=data;selected=-1;updateUI();draw();toast('JSON içe aktarıldı!');
+            }catch(e){toast('Geçersiz JSON!')}
+          }
+          function toast(message){
+            const t=document.getElementById('toast');
+            t.textContent=message;t.style.display='block';
+            setTimeout(()=>t.style.display='none',1800);
+          }
+
+          add('rect');add('platform');selected=0;
+          resize();updateUI();
+          </script>
+          </body>
+          </html>
           EOF
 
       - name: Build APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Verify APK exists
+      - name: Verify APK
         run: |
-          test -f app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: WifiStatus-APK
+          name: NOVA-2D-ENGINE-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
           
