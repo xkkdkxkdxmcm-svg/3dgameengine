@@ -1,27 +1,40 @@
-name: Android APK Build
+
+name: Build Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Get repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Install Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
       - name: Create Android project
+        shell: bash
         run: |
           mkdir -p app/src/main/java/com/example/wifistatus
 
@@ -39,17 +52,25 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "WifiStatus"
+          rootProject.name = 'WifiStatus'
           include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
           EOF
 
           cat > app/build.gradle <<'EOF'
           plugins {
-              id 'com.android.application' version '8.5.2'
+              id 'com.android.application'
           }
+
           android {
               namespace 'com.example.wifistatus'
               compileSdk 34
+
               defaultConfig {
                   applicationId 'com.example.wifistatus'
                   minSdk 23
@@ -63,8 +84,12 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-              <application android:label="WiFi Status" android:theme="@android:style/Theme.Material.NoActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
+              <application
+                  android:label="WiFi Status"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -80,6 +105,7 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.net.*;
+          import android.graphics.Color;
           import android.view.Gravity;
           import android.widget.*;
 
@@ -87,64 +113,77 @@ jobs:
               TextView status;
 
               @Override
-              public void onCreate(Bundle state) {
-                  super.onCreate(state);
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
 
                   LinearLayout layout = new LinearLayout(this);
                   layout.setOrientation(LinearLayout.VERTICAL);
                   layout.setGravity(Gravity.CENTER);
-                  layout.setPadding(32, 32, 32, 32);
-                  layout.setBackgroundColor(0xff101827);
+                  layout.setPadding(30, 30, 30, 30);
+                  layout.setBackgroundColor(Color.rgb(15, 23, 42));
 
                   TextView title = new TextView(this);
-                  title.setText("Wi-Fi Durumu");
-                  title.setTextSize(28);
-                  title.setTextColor(0xffffffff);
+                  title.setText("WIFI STATUS");
+                  title.setTextSize(30);
+                  title.setTextColor(Color.WHITE);
                   layout.addView(title);
 
                   status = new TextView(this);
-                  status.setTextSize(20);
-                  status.setPadding(0, 24, 0, 24);
+                  status.setTextSize(22);
+                  status.setGravity(Gravity.CENTER);
+                  status.setPadding(10, 40, 10, 40);
                   layout.addView(status);
 
                   Button refresh = new Button(this);
-                  refresh.setText("Yenile");
-                  refresh.setOnClickListener(v -> updateStatus());
+                  refresh.setText("BAĞLANTIYI YENİLE");
+                  refresh.setOnClickListener(v -> updateWifi());
                   layout.addView(refresh);
 
                   setContentView(layout);
-                  updateStatus();
+                  updateWifi();
+              }
+
+              private void updateWifi() {
+                  ConnectivityManager cm =
+                      (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+
+                  Network network = cm.getActiveNetwork();
+                  NetworkCapabilities caps = network == null
+                      ? null : cm.getNetworkCapabilities(network);
+
+                  boolean connected = caps != null &&
+                      caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+
+                  if (connected) {
+                      status.setText("Wi-Fi bağlantısı aktif");
+                      status.setTextColor(Color.GREEN);
+                  } else {
+                      status.setText("Wi-Fi bağlantısı bulunamadı");
+                      status.setTextColor(Color.RED);
+                  }
               }
 
               @Override
               protected void onResume() {
                   super.onResume();
-                  if (status != null) updateStatus();
-              }
-
-              void updateStatus() {
-                  ConnectivityManager cm = (ConnectivityManager)
-                      getSystemService(CONNECTIVITY_SERVICE);
-                  Network n = cm.getActiveNetwork();
-                  NetworkCapabilities c = n == null ? null :
-                      cm.getNetworkCapabilities(n);
-
-                  boolean wifi = c != null &&
-                      c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-
-                  status.setText(wifi ? "Wi-Fi bağlı" : "Etkin bağlantı Wi-Fi değil");
-                  status.setTextColor(wifi ? 0xff55dd99 : 0xffffbb55);
+                  if (status != null) updateWifi();
               }
           }
           EOF
 
-      - name: Install SDK
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
-
       - name: Build APK
-        run: gradle :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - name: Verify APK exists
+        run: |
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: WifiStatus-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          
