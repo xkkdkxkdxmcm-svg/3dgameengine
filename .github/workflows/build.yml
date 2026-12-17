@@ -1,8 +1,7 @@
-name: 3D Engine APK
+name: APK
 on: [push, workflow_dispatch]
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,355 +14,416 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.7'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Motoru oluştur
+      - name: Dosyalari olustur
         run: |
           mkdir -p src/main/java/com/engine3d/app src/main/assets
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
-            repositories { google(); mavenCentral(); gradlePluginPortal() }
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
           }
           dependencyResolutionManagement {
-            repositories { google(); mavenCentral() }
+              repositories {
+                  google()
+                  mavenCentral()
+              }
           }
-          rootProject.name = 'Engine3D'
+          rootProject.name = '3dgameengine'
           EOF
 
           cat > build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.5.2' }
+          plugins {
+              id 'com.android.application' version '8.5.2'
+          }
           android {
-            namespace 'com.engine3d.app'
-            compileSdk 34
-            defaultConfig {
-              applicationId 'com.engine3d.app'
-              minSdk 26
-              targetSdk 29
-              versionCode 1
-              versionName '1.0'
-            }
+              namespace 'com.engine3d.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.engine3d.app'
+                  minSdk 26
+                  targetSdk 29
+                  versionCode 3
+                  versionName '3.0'
+              }
           }
           EOF
 
           cat > src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <application android:label="3D Engine"
-              android:hardwareAccelerated="true"
-              android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-              <activity android:name=".MainActivity" android:exported="true"
-                android:screenOrientation="sensorLandscape"
-                android:configChanges="orientation|screenSize|keyboardHidden">
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN"/>
-                  <category android:name="android.intent.category.LAUNCHER"/>
-                </intent-filter>
-              </activity>
-            </application>
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="3D Engine"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
           </manifest>
           EOF
 
           cat > src/main/java/com/engine3d/app/MainActivity.java <<'EOF'
           package com.engine3d.app;
-          import android.app.*;
-          import android.os.Bundle;
+
+          import android.app.Activity;
           import android.content.Intent;
           import android.net.Uri;
-          import android.webkit.*;
-          import android.view.View;
+          import android.os.Bundle;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import java.io.IOException;
+          import java.io.InputStream;
 
           public class MainActivity extends Activity {
-            ValueCallback<Uri[]> cb;
-            WebView w;
-            public void onCreate(Bundle b) {
-              super.onCreate(b);
-              getWindow().getDecorView().setSystemUiVisibility(5894);
-              w=new WebView(this);
-              w.getSettings().setJavaScriptEnabled(true);
-              w.getSettings().setDomStorageEnabled(true);
-              w.getSettings().setAllowFileAccess(true);
-              w.setWebChromeClient(new WebChromeClient(){
-                public boolean onShowFileChooser(WebView v,
-                  ValueCallback<Uri[]> c, FileChooserParams p){
-                  if(cb!=null) cb.onReceiveValue(null);
-                  cb=c;
-                  try {
-                    Intent i=new Intent(Intent.ACTION_GET_CONTENT);
-                    i.setType("*/*");
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    startActivityForResult(i,1);
-                    return true;
-                  } catch(Exception e){
-                    cb.onReceiveValue(null); cb=null; return false;
-                  }
-                }
-              });
-              setContentView(w);
-              w.loadUrl("file:///android_asset/index.html");
-            }
-            protected void onActivityResult(int r,int s,Intent i){
-              super.onActivityResult(r,s,i);
-              if(r==1 && cb!=null){
-                cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(s,i));
-                cb=null;
+              private ValueCallback<Uri[]> callback;
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if (!"app.local".equals(u.getHost())) return null;
+                          String p = u.getPath();
+                          if (p == null || p.equals("/")) p = "/index.html";
+                          try {
+                              InputStream in = getAssets().open(p.substring(1));
+                              String mime = p.endsWith(".js") ? "application/javascript"
+                                      : p.endsWith(".html") ? "text/html" : "application/octet-stream";
+                              return new WebResourceResponse(mime, "UTF-8", in);
+                          } catch (IOException e) {
+                              return null;
+                          }
+                      }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (callback != null) callback.onReceiveValue(null);
+                          callback = cb;
+                          String[] t = p.getAcceptTypes();
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType(t.length > 0 && t[0].startsWith("image") ? "image/*" : "*/*");
+                          startActivityForResult(i, 1);
+                          return true;
+                      }
+                  });
+                  setContentView(web);
+                  web.loadUrl("https://app.local/index.html");
               }
-            }
-            protected void onPause(){if(w!=null)w.onPause();super.onPause();}
-            protected void onResume(){super.onResume();if(w!=null)w.onResume();}
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == 1 && callback != null) {
+                      callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                      callback = null;
+                  }
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  web.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+              }
           }
           EOF
 
           cat > src/main/assets/index.html <<'EOF'
           <!DOCTYPE html>
-          <html lang="tr"><head><meta charset="utf-8">
+          <html><head><meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
           <style>
-          body{margin:0;background:#172031;color:white;font:14px sans-serif;overflow:hidden}
+          body{margin:0;overflow:hidden;background:#000;color:#fff;font:13px sans-serif;-webkit-user-select:none;user-select:none}
           canvas{display:block;touch-action:none}
-          #bar{position:fixed;top:0;left:0;right:0;display:flex;gap:5px;padding:7px;background:#101827ed;overflow:auto}
-          button{background:#283953;color:white;border:1px solid #465975;border-radius:8px;padding:9px;white-space:nowrap}
-          #info{position:fixed;bottom:8px;left:8px;background:#101827dd;padding:8px;border-radius:8px}
+          #bar{position:fixed;top:0;left:0;right:0;display:flex;gap:4px;padding:6px;overflow-x:auto}
+          button{flex:none;height:32px;border:0;border-radius:8px;background:#000a;color:#fff;padding:0 10px}
+          #panel{position:fixed;right:6px;bottom:6px;width:240px;max-height:62vh;overflow:auto;background:#000b;border-radius:8px;padding:8px}
+          label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:3px 0}
+          input[type=range]{width:105px}
+          #msg{position:fixed;left:8px;bottom:8px;max-width:55%;text-shadow:0 0 3px #000}
+          #fps{position:fixed;right:8px;top:44px;text-shadow:0 0 3px #000}
           </style></head><body>
           <div id="bar">
-          <button onclick="add('box')">Küp</button>
-          <button onclick="add('sphere')">Küre</button>
-          <button onclick="add('cylinder')">Silindir</button>
-          <button onclick="add('light')">Işık</button>
-          <button onclick="file.click()">Model</button>
-          <button onclick="mode('translate')">Taşı</button>
-          <button onclick="mode('rotate')">Döndür</button>
-          <button onclick="mode('scale')">Boyut</button>
-          <button onclick="paint()">Renk</button>
-          <button onclick="del()">Sil</button>
-          <button onclick="ssr.enabled=!ssr.enabled">Yansıma</button>
-          <button onclick="bloom.enabled=!bloom.enabled">Bloom</button>
-          <button onclick="play()">Oynat / Dur</button>
-          <button onclick="save()">Kaydet</button>
-          <button onclick="load()">Aç</button>
+          <button data-a="box">Küp</button><button data-a="sphere">Küre</button>
+          <button data-a="cylinder">Silindir</button><button data-a="light">Işık</button>
+          <button data-a="tree">Ağaç</button><button data-a="forest">Orman</button>
+          <button data-a="house">Ev</button><button data-a="model">Model</button>
+          <button data-a="sky">Skybox</button><button data-a="nosky">Gök sıfırla</button>
+          <button data-a="panel">Güneş/Efekt</button>
+          <button data-a="translate">Taşı</button><button data-a="rotate">Döndür</button>
+          <button data-a="scale">Boyut</button><button data-a="color">Renk</button>
+          <button data-a="mat">Materyal</button><button data-a="delete">Sil</button>
+          <button data-a="clear">Temizle</button><button data-a="demo">Örnek sahne</button>
+          <button data-a="q">Kalite</button><button data-a="play">Oynat/Dur</button>
+          <button data-a="save">Kaydet</button><button data-a="load">Aç</button>
+          </div>
+          <div id="panel" hidden>
+          <label>Güneş yüksekliği<input type="range" id="h" min="1" max="88" step="0.5" value="9"></label>
+          <label>Güneş yönü<input type="range" id="d" min="0" max="360" step="1" value="180"></label>
+          <label>Güneş gücü<input type="range" id="i" min="0" max="20" step="0.5" value="8"></label>
+          <label>Pozlama<input type="range" id="x" min="0.3" max="2" step="0.05" value="0.8"></label>
+          <label>Bloom<input type="range" id="b" min="0" max="2" step="0.05" value="0.4"></label>
+          <label>Işık huzmesi<input type="range" id="r" min="0" max="2" step="0.05" value="0.9"></label>
+          <label>Lens flare<input type="range" id="l" min="0" max="2" step="0.05" value="0.7"></label>
+          <label>Sis<input type="range" id="f" min="0" max="0.03" step="0.001" value="0.006"></label>
           </div>
           <input type="file" id="file" hidden>
-          <div id="info">Motor yükleniyor...</div>
+          <input type="file" id="skyfile" accept="image/*" hidden>
+          <div id="fps"></div>
+          <div id="msg"></div>
           <script src="app.js"></script>
           </body></html>
           EOF
 
           cat > app.js <<'EOF'
-          import * as T from 'three';
+          import * as THREE from 'three';
           import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
           import {TransformControls} from 'three/addons/controls/TransformControls.js';
           import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
           import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
-          import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+          import {Sky} from 'three/addons/objects/Sky.js';
           import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
           import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-          import {SSRPass} from 'three/addons/postprocessing/SSRPass.js';
+          import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
           import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
           import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+          import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+          import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-          const info=document.getElementById('info');
-          const R=new T.WebGLRenderer({antialias:true});
-          R.setPixelRatio(Math.min(devicePixelRatio,1.25));
-          R.setSize(innerWidth,innerHeight);
-          R.shadowMap.enabled=true;
-          R.shadowMap.type=T.PCFSoftShadowMap;
-          R.toneMapping=T.ACESFilmicToneMapping;
-          R.toneMappingExposure=1.1;
-          document.body.prepend(R.domElement);
+          const $ = id => document.getElementById(id);
+          const msg = t => { $('msg').textContent = t; };
+          window.onerror = m => msg('Hata: ' + m);
+          addEventListener('unhandledrejection', e => msg('Hata: ' + ((e.reason && e.reason.message) || e.reason)));
 
-          const S=new T.Scene();
-          S.background=new T.Color(0x25334a);
-          const pm=new T.PMREMGenerator(R);
-          const room=new RoomEnvironment();
-          S.environment=pm.fromScene(room).texture;
-          room.dispose();pm.dispose();
+          const QUAL = [0.7, 1, Math.min(devicePixelRatio, 1.5)];
+          let quality = 2;
 
-          const C=new T.PerspectiveCamera(60,innerWidth/innerHeight,.1,200);
-          C.position.set(6,5,8);
-          const sun=new T.DirectionalLight(0xffe5c4,2.5);
-          sun.position.set(8,12,6);
-          sun.castShadow=true;
-          sun.shadow.mapSize.set(1024,1024);
-          Object.assign(sun.shadow.camera,{left:-15,right:15,top:15,bottom:-15});
+          const renderer = new THREE.WebGLRenderer({powerPreference: 'high-performance'});
+          renderer.setPixelRatio(QUAL[quality]);
+          renderer.setSize(innerWidth, innerHeight);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.shadowMap.autoUpdate = false;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          document.body.appendChild(renderer.domElement);
+          const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+
+          const scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(0xb4c4d6, 0.006);
+          const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 2000);
+          camera.position.set(0, 2.2, 14);
+
+          const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+
+          const SHAFT = `
+          uniform sampler2D tMask;
+          uniform vec2 sunUV;
+          uniform float aspect;
+          varying vec2 vUv;
+          const int N = 44;
+          float glow(vec2 p) {
+            vec2 d = p - sunUV;
+            d.x *= aspect;
+            float r = length(d);
+            return 0.55 * exp(-r * 2.2) + 1.2 * exp(-r * 11.0);
+          }
+          void main() {
+            vec2 delta = (vUv - sunUV) / float(N);
+            float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+            vec2 p = vUv - delta * n;
+            float illum = 1.0;
+            float acc = 0.0;
+            for (int i = 0; i < N; i++) {
+              p -= delta;
+              acc += texture2D(tMask, p).r * glow(p) * illum;
+              illum *= 0.972;
+            }
+            acc = min(acc / float(N), 1.0);
+            float vis = 0.0;
+            for (int i = 0; i < 16; i++) {
+              float a = float(i) * 2.39996;
+              float rr = 0.03 * sqrt((float(i) + 0.5) / 16.0);
+              vis += texture2D(tMask, sunUV + vec2(cos(a) / aspect, sin(a)) * rr).r;
+            }
+            gl_FragColor = vec4(acc, acc, acc, vis / 16.0);
+          }`;
+
+          const COMPOSITE = `
+          uniform sampler2D tDiffuse;
+          uniform sampler2D tShaft;
+          uniform vec2 sunUV;
+          uniform vec3 sunColor;
+          uniform float aspect;
+          uniform float rayStr;
+          uniform float flareStr;
+          varying vec2 vUv;
+          float dist(vec2 a, vec2 b) {
+            vec2 d = a - b;
+            d.x *= aspect;
+            return length(d);
+          }
+          vec3 ghost(float k, float rad, vec3 tint, float amt) {
+            vec2 pos = sunUV + (vec2(0.5) - sunUV) * k;
+            float d = dist(vUv, pos) / rad;
+            float disc = exp(-d * d * d * d);
+            float e = (d - 0.9) * 6.0;
+            float rim = exp(-e * e) * 0.6;
+            return tint * (disc * 0.35 + rim) * amt;
+          }
+          void main() {
+            vec3 col = texture2D(tDiffuse, vUv).rgb;
+            vec4 sh = texture2D(tShaft, vUv);
+            col += sunColor * sh.r * rayStr;
+            if (flareStr > 0.0) {
+              float d = dist(vUv, sunUV);
+              vec3 f = sunColor * exp(-d * 9.0) * 0.8;
+              f += vec3(0.55, 0.75, 1.0) * exp(-abs(vUv.y - sunUV.y) * 70.0) * exp(-abs(vUv.x - sunUV.x) * 2.2) * 0.35;
+              float h = (d - 0.28) * 22.0;
+              f += sunColor * exp(-h * h) * 0.12;
+              f += ghost(0.35, 0.05, vec3(1.0, 0.65, 0.35), 0.5);
+              f += ghost(0.65, 0.09, vec3(0.45, 0.8, 1.0), 0.35);
+              f += ghost(1.00, 0.04, vec3(0.9, 0.5, 1.0), 0.45);
+              f += ghost(1.45, 0.12, vec3(0.5, 1.0, 0.6), 0.22);
+              f += ghost(1.90, 0.06, vec3(1.0, 0.8, 0.45), 0.3);
+              col += f * sh.a * flareStr;
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }`;
+
+          const ENV_FRAG = `
+          varying vec3 vDir;
+          uniform vec3 cTop;
+          uniform vec3 cHor;
+          uniform vec3 cBot;
+          uniform vec3 sunDir;
+          uniform vec3 sunCol;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 c = d.y > 0.0 ? mix(cHor, cTop, pow(d.y, 0.5)) : mix(cHor, cBot, pow(-d.y, 0.4));
+            float s = max(dot(d, sunDir), 0.0);
+            c += sunCol * (pow(s, 8.0) * 0.6 + pow(s, 64.0) * 2.0);
+            gl_FragColor = vec4(c, 1.0);
+          }`;
+
+          const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {
+            type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4}));
+          composer.setSize(innerWidth, innerHeight);
+          const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 1.0);
+          const sunPass = new ShaderPass({
+            uniforms: {
+              tDiffuse: {value: null}, tShaft: {value: null},
+              sunUV: {value: new THREE.Vector2()}, sunColor: {value: new THREE.Color()},
+              aspect: {value: innerWidth / innerHeight}, rayStr: {value: 0}, flareStr: {value: 0}
+            },
+            vertexShader: VERT, fragmentShader: COMPOSITE
+          });
+          composer.addPass(new RenderPass(scene, camera));
+          composer.addPass(sunPass);
+          composer.addPass(bloom);
+          composer.addPass(new OutputPass());
+
+          const MW = () => Math.max(2, innerWidth >> 1);
+          const MH = () => Math.max(2, innerHeight >> 1);
+          const rtOpt = {minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter};
+          const maskRT = new THREE.WebGLRenderTarget(MW(), MH(), rtOpt);
+          const shaftRT = new THREE.WebGLRenderTarget(MW(), MH(), {...rtOpt, depthBuffer: false});
+          sunPass.uniforms.tShaft.value = shaftRT.texture;
+          const sunUV = new THREE.Vector2();
+          const shaftMat = new THREE.ShaderMaterial({
+            uniforms: {tMask: {value: maskRT.texture}, sunUV: {value: sunUV}, aspect: {value: innerWidth / innerHeight}},
+            vertexShader: VERT, fragmentShader: SHAFT, depthTest: false, depthWrite: false
+          });
+          const quad = new FullScreenQuad(shaftMat);
+          const BLACK = new THREE.MeshBasicMaterial({color: 0x000000, fog: false, side: THREE.DoubleSide});
+          const WHITE = new THREE.Color(1, 1, 1);
+
+          const sky = new Sky();
+          sky.scale.setScalar(1000);
+          const u = sky.material.uniforms;
+          u.turbidity.value = 6;
+          u.rayleigh.value = 2;
+          u.mieCoefficient.value = 0.005;
+          u.mieDirectionalG.value = 0.8;
+          scene.add(sky);
+
+          const envScene = new THREE.Scene();
+          const envMat = new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            uniforms: {
+              cTop: {value: new THREE.Color()}, cHor: {value: new THREE.Color()}, cBot: {value: new THREE.Color()},
+              sunDir: {value: new THREE.Vector3()}, sunCol: {value: new THREE.Color()}
+            },
+            vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: ENV_FRAG
+          });
+          envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), envMat));
+          const pmrem = new THREE.PMREMGenerator(renderer);
+
+          const sun = new THREE.DirectionalLight(0xffffff, 8);
+          sun.castShadow = true;
+          sun.shadow.mapSize.set(2048, 2048);
+          Object.assign(sun.shadow.camera, {left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 200});
           sun.shadow.camera.updateProjectionMatrix();
-          sun.shadow.bias=-.0004;
-          S.add(sun,new T.HemisphereLight(0xbcd9ff,0x554433,.7));
+          sun.shadow.bias = -0.0004;
+          sun.shadow.normalBias = 0.03;
+          scene.add(sun);
 
-          const ground=new T.Mesh(new T.PlaneGeometry(60,60),
-            new T.MeshStandardMaterial({color:0x596a78,metalness:.4,roughness:.2}));
-          ground.rotation.x=-Math.PI/2;
-          ground.receiveShadow=true;
-          S.add(ground);
-          const grid=new T.GridHelper(40,40);
-          grid.position.y=.01;S.add(grid);
-
-          const orbit=new OrbitControls(C,R.domElement);
-          orbit.enableDamping=true;
-          const g=new TransformControls(C,R.domElement);
-          S.add(g);
-          g.addEventListener('dragging-changed',e=>orbit.enabled=!e.value);
-
-          const comp=new EffectComposer(R);
-          comp.addPass(new RenderPass(S,C));
-          const ssr=new SSRPass({renderer:R,scene:S,camera:C,
-            width:innerWidth,height:innerHeight,selects:[ground]});
-          ssr.maxDistance=10;ssr.opacity=.5;
-          comp.addPass(ssr);
-          const bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.2,.4,1.2);
-          comp.addPass(bloom);
-          comp.addPass(new OutputPass());
-
-          let items=[],sel=null,run=false,backup=[];
-          function select(o){
-            sel=o;
-            if(o&&!run)g.attach(o);else g.detach();
-          }
-          function register(o,type){
-            o.userData.type=type;
-            o.traverse(m=>{
-              if(m.isMesh){m.castShadow=true;m.receiveShadow=true;}
-            });
-            o.position.set(Math.random()*4-2,2,Math.random()*4-2);
-            S.add(o);items.push(o);select(o);
-            ssr.selects=[ground,...items];
-          }
-          window.add=t=>{
-            if(run)return;
-            let o;
-            if(t==='light'){
-              o=new T.Group();
-              o.add(new T.PointLight(0xffddaa,40,20));
-              o.add(new T.Mesh(new T.SphereGeometry(.15),
-                new T.MeshBasicMaterial({color:0xffdd88})));
-            }else{
-              const geo=t==='box'?new T.BoxGeometry():
-                t==='sphere'?new T.SphereGeometry(.6,32,24):
-                new T.CylinderGeometry(.5,.5,1.2,32);
-              o=new T.Mesh(geo,new T.MeshStandardMaterial({
-                color:0x4488ff,metalness:.4,roughness:.25}));
+          function grassTexture() {
+            const c = document.createElement('canvas');
+            c.width = c.height = 256;
+            const g = c.getContext('2d');
+            g.fillStyle = '#6f8247';
+            g.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 9000; i++) {
+              const hue = 70 + Math.random() * 30, sat = 30 + Math.random() * 25, lit = 22 + Math.random() * 22;
+              g.fillStyle = 'hsl(' + hue + ',' + sat + '%,' + lit + '%)';
+              g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
             }
-            register(o,t);
-          };
-          window.mode=m=>{g.setMode(m);if(sel&&!run)g.attach(sel);};
-          window.paint=()=>{
-            if(!sel||run)return;
-            sel.traverse(m=>{
-              if(m.material?.color)m.material.color.setHSL(Math.random(),.7,.5);
-            });
-          };
-          window.del=()=>{
-            if(!sel||run)return;
-            const o=sel;select(null);S.remove(o);
-            items=items.filter(x=>x!==o);
-            ssr.selects=[ground,...items];
-          };
-          const file=document.getElementById('file');
-          file.onchange=async()=>{
-            const f=file.files[0];if(!f||run)return;
-            try{
-              const b=await f.arrayBuffer();
-              const o=f.name.toLowerCase().endsWith('.obj')
-                ?new OBJLoader().parse(new TextDecoder().decode(b))
-                :(await new GLTFLoader().parseAsync(b,'')).scene;
-              const box=new T.Box3().setFromObject(o);
-              const size=box.getSize(new T.Vector3());
-              const k=2/Math.max(size.x,size.y,size.z,.001);
-              const inner=new T.Group();inner.add(o);
-              inner.scale.setScalar(k);
-              inner.position.copy(box.getCenter(new T.Vector3())).multiplyScalar(-k);
-              const root=new T.Group();root.add(inner);
-              register(root,'model');
-            }catch(e){info.textContent='Model hatası: '+e.message;}
-            file.value='';
-          };
-          const ray=new T.Raycaster();
-          let down;
-          R.domElement.addEventListener('pointerdown',e=>{
-            down=[e.clientX,e.clientY,!!g.axis];
-          });
-          R.domElement.addEventListener('pointerup',e=>{
-            if(run||!down||down[2]||Math.hypot(e.clientX-down[0],e.clientY-down[1])>8)return;
-            ray.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,
-              1-e.clientY/innerHeight*2),C);
-            let o=ray.intersectObjects(items,true)[0]?.object;
-            while(o&&!items.includes(o))o=o.parent;
-            select(o||null);
-          });
-          window.play=()=>{
-            run=!run;select(null);grid.visible=!run;
-            if(run)backup=items.map(o=>({o,p:o.position.clone(),v:0}));
-            else backup.forEach(s=>s.o.position.copy(s.p));
-          };
-          const db=()=>new Promise((ok,no)=>{
-            const r=indexedDB.open('engine',1);
-            r.onupgradeneeded=()=>r.result.createObjectStore('s');
-            r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
-          });
-          window.save=async()=>{
-            try{
-              const d=await db();
-              const list=items.map(o=>({type:o.userData.type,
-                p:o.position.toArray(),q:o.quaternion.toArray(),
-                s:o.scale.toArray(),color:o.material?.color?.getHex()}));
-              const tx=d.transaction('s','readwrite');
-              tx.objectStore('s').put(list,'scene');
-              tx.oncomplete=()=>{info.textContent='Kaydedildi';d.close();};
-              tx.onerror=()=>info.textContent='Kayıt hatası';
-              if(items.some(o=>o.userData.type==='model'))
-                info.textContent='İçe aktarılan modeller bu kısa sürümde kaydedilmez.';
-            }catch(e){info.textContent=e.message;}
-          };
-          window.load=async()=>{
-            if(run)return;
-            try{
-              const d=await db();
-              const list=await new Promise((ok,no)=>{
-                const r=d.transaction('s').objectStore('s').get('scene');
-                r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
-              });d.close();
-              if(!list)return;
-              select(null);items.forEach(o=>S.remove(o));items=[];
-              for(const v of list){
-                if(v.type==='model')continue;
-                add(v.type);sel.position.fromArray(v.p);
-                sel.quaternion.fromArray(v.q);sel.scale.fromArray(v.s);
-                if(v.color!=null&&sel.material?.color)sel.material.color.setHex(v.color);
-              }
-              select(null);
-            }catch(e){info.textContent=e.message;}
-          };
-          addEventListener('resize',()=>{
-            C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();
-            R.setSize(innerWidth,innerHeight);comp.setSize(innerWidth,innerHeight);
-          });
-          const clock=new T.Clock();
-          let n=0,t=0;
-          R.setAnimationLoop(()=>{
-            const dt=Math.min(clock.getDelta(),.05);
-            orbit.update();
-            if(run)for(const s of backup){
-              if(s.o.userData.type==='light')continue;
-              s.v-=9.81*dt;s.o.position.y+=s.v*dt;
-              const b=new T.Box3().setFromObject(s.o);
-              if(b.min.y<0){
-                s.o.position.y-=b.min.y;
-                s.v=Math.abs(s.v)>.8?-s.v*.35:0;
-              }
-            }
-            comp.render();n++;t+=dt;
-            if(t>=1){info.textContent=Math.round(n/t)+' FPS | '+items.length+
-              ' nesne | '+(run?'Oyun':'Düzenleme');n=0;t=0;}
-          });
-          EOF
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(150, 150);
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.anisotropy = 4;
+            return t;
+          }
+          const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64),
+            new THREE.MeshStandardMaterial({map: grassTexture(), roughness: 0.95}));
+          ground.rotation.x = -Math.PI / 2;
+          ground.receiveShadow = true;
+          scene.add(ground);
 
-          npm install three@0.160.0 esbuild@0.23.1
-          npx esbuild app.js --bundle --minify --outfile=src/main/assets/app.js
-
-      - name: APK derle
-        run: gradle assembleDebug --no-daemon
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: 3D-Engine-APK
-          path: build/outputs/apk/debug/*.apk
+          const orbit = new OrbitControls(camera, renderer.domElement);
+          orbit.maxPolarAngle = Math.PI / 2 - 0.02;
+          orbit.maxDistance = 120;
+          orbit.minDistance = 1;
+          orbit.target.set(0, 3, 2);
+          orbit.update();
+          const gizmo = new TransformControls(camera, renderer.domElement);
+          gizmo.addEventListener('dragging-chang
