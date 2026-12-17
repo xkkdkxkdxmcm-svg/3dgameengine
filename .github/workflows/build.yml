@@ -1,10 +1,11 @@
 
-name: 2D Game Engine APK
+name: NOVA 2D Engine APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -17,22 +18,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Java 17
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Gradle
+      - name: Accept SDK licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install Android packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
-      - name: Create 2D Engine
-        shell: bash
+      - name: Create project
         run: |
           mkdir -p app/src/main/java/com/nova/game2d
 
@@ -83,8 +93,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
                   android:label="NOVA 2D ENGINE"
-                  android:theme="@android:style/Theme.Material.NoActionBar"
-                  android:hardwareAccelerated="true">
+                  android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity
                       android:name=".MainActivity"
                       android:screenOrientation="landscape"
@@ -106,372 +115,226 @@ jobs:
           import android.graphics.*;
           import android.view.*;
           import android.widget.*;
-          import android.content.*;
           import java.util.*;
 
           public class MainActivity extends Activity {
-
-              GameView game;
-              LinearLayout root;
-              LinearLayout toolbar;
+              Engine engine;
 
               @Override
-              protected void onCreate(Bundle b) {
+              public void onCreate(Bundle b) {
                   super.onCreate(b);
+                  getWindow().setFlags(1024, 1024);
 
-                  getWindow().setFlags(
-                      1024, 1024
-                  );
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(1);
+                  root.setBackgroundColor(0xff101827);
 
-                  root = new LinearLayout(this);
-                  root.setOrientation(LinearLayout.VERTICAL);
-                  root.setBackgroundColor(Color.rgb(15, 20, 32));
+                  LinearLayout bar = new LinearLayout(this);
+                  bar.setOrientation(0);
 
-                  toolbar = new LinearLayout(this);
-                  toolbar.setOrientation(LinearLayout.HORIZONTAL);
-                  toolbar.setGravity(Gravity.CENTER_VERTICAL);
-                  toolbar.setBackgroundColor(Color.rgb(25, 34, 52));
+                  engine = new Engine();
+
+                  add(bar, "OYUNCU +", () -> engine.add("PLAYER"));
+                  add(bar, "PLATFORM +", () -> engine.add("PLATFORM"));
+                  add(bar, "SİL", () -> engine.remove());
+                  add(bar, "TEST", () -> engine.play = !engine.play);
+                  add(bar, "DURDUR", () -> engine.play = false);
+                  add(bar, "KAYDET", () -> engine.save());
+                  add(bar, "YÜKLE", () -> engine.load());
 
                   HorizontalScrollView scroll = new HorizontalScrollView(this);
-                  scroll.setHorizontalScrollBarEnabled(false);
-                  scroll.addView(toolbar);
-
-                  root.addView(scroll, new LinearLayout.LayoutParams(
-                      -1, 58
-                  ));
-
-                  game = new GameView(this);
-
-                  root.addView(game, new LinearLayout.LayoutParams(
-                      -1, 0, 1
-                  ));
-
-                  addButton("OYUNCU +", () -> game.addPlayer());
-                  addButton("PLATFORM +", () -> game.addPlatform());
-                  addButton("SİL", () -> game.deleteSelected());
-                  addButton("TEST ET", () -> game.togglePlay());
-                  addButton("DURDUR", () -> game.stopGame());
-                  addButton("KAYDET", () -> game.save());
-                  addButton("YÜKLE", () -> game.load());
+                  scroll.addView(bar);
+                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 58));
+                  root.addView(engine, new LinearLayout.LayoutParams(-1, 0, 1));
 
                   setContentView(root);
               }
 
-              void addButton(String name, Runnable action) {
-                  Button b = new Button(this);
-                  b.setText(name);
-                  b.setTextSize(11);
-                  b.setTextColor(Color.WHITE);
-                  b.setBackgroundTintList(
-                      android.content.res.ColorStateList.valueOf(
-                          Color.rgb(42, 65, 100)
-                      )
-                  );
-
-                  b.setOnClickListener(v -> action.run());
-
-                  toolbar.addView(b, new LinearLayout.LayoutParams(
-                      -2, 52
-                  ));
+              void add(LinearLayout bar, String name, Runnable action) {
+                  Button button = new Button(this);
+                  button.setText(name);
+                  button.setTextSize(10);
+                  button.setOnClickListener(v -> action.run());
+                  bar.addView(button);
               }
 
-              class Node {
+              class Obj {
                   float x, y, w, h;
-                  int color;
                   String type;
+                  int color;
 
-                  Node(float x, float y, float w, float h,
-                       int color, String type) {
-                      this.x = x;
-                      this.y = y;
-                      this.w = w;
-                      this.h = h;
-                      this.color = color;
-                      this.type = type;
+                  Obj(float x, float y, float w, float h, String type) {
+                      this.x=x; this.y=y; this.w=w; this.h=h;
+                      this.type=type;
+                      color = type.equals("PLAYER") ? 0xff20aaff : 0xff43bb77;
                   }
               }
 
-              class GameView extends View {
+              class Engine extends View {
+                  Paint paint = new Paint(3);
+                  ArrayList<Obj> objects = new ArrayList<>();
+                  Obj selected;
+                  boolean play = false, drag = false;
+                  float lastX, lastY, velocity = 0;
+                  android.content.SharedPreferences prefs;
 
-                  Paint p = new Paint(3);
-                  ArrayList<Node> objects = new ArrayList<>();
-
-                  Node selected;
-                  boolean playing = false;
-                  boolean dragging = false;
-
-                  float lastX, lastY;
-                  float velocityY = 0;
-                  float ground;
-
-                  SharedPreferences prefs;
-
-                  GameView(Context c) {
-                      super(c);
-                      prefs = getSharedPreferences("level", 0);
-
-                      setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-
-                      objects.add(new Node(
-                          120, 180, 55, 75,
-                          Color.rgb(40, 180, 255), "PLAYER"
-                      ));
-
-                      objects.add(new Node(
-                          40, 420, 300, 35,
-                          Color.rgb(65, 190, 110), "PLATFORM"
-                      ));
+                  Engine() {
+                      super(MainActivity.this);
+                      prefs = getSharedPreferences("scene", 0);
+                      objects.add(new Obj(100, 100, 55, 70, "PLAYER"));
+                      objects.add(new Obj(40, 400, 300, 30, "PLATFORM"));
                   }
 
-                  void addPlayer() {
-                      if (playing) return;
-                      Node n = new Node(
-                          100, 100, 55, 75,
-                          Color.rgb(40, 180, 255), "PLAYER"
-                      );
-                      objects.add(n);
-                      selected = n;
+                  void add(String type) {
+                      if (play) return;
+                      Obj o = type.equals("PLAYER")
+                          ? new Obj(100, 100, 55, 70, type)
+                          : new Obj(180, 300, 180, 30, type);
+                      objects.add(o);
+                      selected = o;
                       invalidate();
                   }
 
-                  void addPlatform() {
-                      if (playing) return;
-                      Node n = new Node(
-                          180, 300, 180, 30,
-                          Color.rgb(65, 190, 110), "PLATFORM"
-                      );
-                      objects.add(n);
-                      selected = n;
-                      invalidate();
-                  }
-
-                  void deleteSelected() {
-                      if (selected != null && !playing) {
+                  void remove() {
+                      if (!play && selected != null) {
                           objects.remove(selected);
                           selected = null;
                           invalidate();
                       }
                   }
 
-                  void togglePlay() {
-                      playing = !playing;
-                      velocityY = 0;
-                      invalidate();
-                  }
-
-                  void stopGame() {
-                      playing = false;
-                      velocityY = 0;
-                      invalidate();
-                  }
-
                   void save() {
-                      StringBuilder data = new StringBuilder();
-
-                      for (Node n : objects) {
-                          data.append(n.x).append(",")
-                              .append(n.y).append(",")
-                              .append(n.w).append(",")
-                              .append(n.h).append(",")
-                              .append(n.color).append(",")
-                              .append(n.type).append(";");
+                      StringBuilder s = new StringBuilder();
+                      for (Obj o : objects) {
+                          s.append(o.x).append(",").append(o.y).append(",")
+                           .append(o.w).append(",").append(o.h).append(",")
+                           .append(o.type).append(";");
                       }
-
-                      prefs.edit().putString("scene", data.toString()).apply();
-                      Toast.makeText(MainActivity.this,
-                          "Sahne kaydedildi", Toast.LENGTH_SHORT).show();
+                      prefs.edit().putString("data", s.toString()).apply();
+                      Toast.makeText(MainActivity.this, "Kaydedildi", 0).show();
                   }
 
                   void load() {
-                      String data = prefs.getString("scene", "");
-
-                      if (data.isEmpty()) {
-                          Toast.makeText(MainActivity.this,
-                              "Kayıt bulunamadı", Toast.LENGTH_SHORT).show();
-                          return;
-                      }
-
+                      String s = prefs.getString("data", "");
+                      if (s.isEmpty()) return;
                       objects.clear();
                       selected = null;
-
                       try {
-                          for (String item : data.split(";")) {
+                          for (String item : s.split(";")) {
                               if (item.isEmpty()) continue;
-
                               String[] a = item.split(",");
-
-                              objects.add(new Node(
+                              objects.add(new Obj(
                                   Float.parseFloat(a[0]),
                                   Float.parseFloat(a[1]),
                                   Float.parseFloat(a[2]),
-                                  Float.parseFloat(a[3]),
-                                  Integer.parseInt(a[4]),
-                                  a[5]
-                              ));
+                                  Float.parseFloat(a[3]), a[4]));
                           }
                       } catch (Exception e) {
-                          Toast.makeText(MainActivity.this,
-                              "Kayıt okunamadı", Toast.LENGTH_SHORT).show();
+                          Toast.makeText(MainActivity.this, "Kayıt hatası", 0).show();
                       }
-
-                      playing = false;
+                      play = false;
                       invalidate();
+                  }
+
+                  void physics() {
+                      for (Obj o : objects) {
+                          if (!o.type.equals("PLAYER")) continue;
+                          velocity += 0.6f;
+                          o.y += velocity;
+                          float floor = getHeight() - o.h - 20;
+                          if (o.y > floor) {
+                              o.y = floor;
+                              velocity = 0;
+                          }
+                          for (Obj p : objects) {
+                              if (p.type.equals("PLATFORM") &&
+                                  o.x + o.w > p.x && o.x < p.x + p.w &&
+                                  o.y + o.h >= p.y &&
+                                  o.y + o.h <= p.y + p.h + 10 && velocity >= 0) {
+                                  o.y = p.y - o.h;
+                                  velocity = 0;
+                              }
+                          }
+                      }
                   }
 
                   @Override
                   protected void onDraw(Canvas c) {
-                      super.onDraw(c);
+                      c.drawColor(0xff131d30);
+                      paint.setColor(0xff29364b);
+                      paint.setStrokeWidth(1);
 
-                      c.drawColor(Color.rgb(19, 27, 43));
+                      for (int x=0; x<getWidth(); x+=40)
+                          c.drawLine(x, 0, x, getHeight(), paint);
+                      for (int y=0; y<getHeight(); y+=40)
+                          c.drawLine(0, y, getWidth(), y, paint);
 
-                      p.setColor(Color.rgb(38, 49, 68));
-                      p.setStrokeWidth(1);
+                      if (play) physics();
 
-                      for (int x = 0; x < getWidth(); x += 40)
-                          c.drawLine(x, 0, x, getHeight(), p);
+                      for (Obj o : objects) {
+                          paint.setColor(o.color);
+                          c.drawRoundRect(o.x, o.y, o.x+o.w, o.y+o.h, 5, 5, paint);
 
-                      for (int y = 0; y < getHeight(); y += 40)
-                          c.drawLine(0, y, getWidth(), y, p);
-
-                      ground = getHeight() - 35;
-
-                      if (playing) updatePhysics();
-
-                      for (Node n : objects) {
-                          p.setColor(n.color);
-                          p.setStyle(Paint.Style.FILL);
-
-                          c.drawRoundRect(
-                              n.x, n.y, n.x + n.w, n.y + n.h,
-                              5, 5, p
-                          );
-
-                          if (n == selected && !playing) {
-                              p.setColor(Color.WHITE);
-                              p.setStyle(Paint.Style.STROKE);
-                              p.setStrokeWidth(3);
-
-                              c.drawRect(
-                                  n.x - 4, n.y - 4,
-                                  n.x + n.w + 4, n.y + n.h + 4, p
-                              );
-
-                              p.setStyle(Paint.Style.FILL);
+                          if (o == selected && !play) {
+                              paint.setColor(-1);
+                              paint.setStyle(Paint.Style.STROKE);
+                              paint.setStrokeWidth(3);
+                              c.drawRect(o.x-4, o.y-4, o.x+o.w+4, o.y+o.h+4, paint);
+                              paint.setStyle(Paint.Style.FILL);
                           }
-
-                          p.setColor(Color.WHITE);
-                          p.setTextSize(12);
-                          c.drawText(n.type, n.x, n.y - 8, p);
                       }
 
-                      p.setColor(Color.WHITE);
-                      p.setTextSize(15);
-                      c.drawText(
-                          playing ? "OYUN TEST MODU" : "2D SAHNE EDITÖRÜ",
-                          15, 25, p
-                      );
+                      paint.setColor(-1);
+                      paint.setTextSize(16);
+                      c.drawText(play ? "TEST MODU" : "2D SAHNE EDITORU", 15, 25, paint);
 
-                      if (playing) postInvalidateDelayed(16);
-                  }
-
-                  void updatePhysics() {
-                      for (Node n : objects) {
-                          if (!n.type.equals("PLAYER")) continue;
-
-                          float oldBottom = n.y + n.h;
-
-                          velocityY += 0.65f;
-                          n.y += velocityY;
-
-                          if (n.y + n.h >= ground) {
-                              n.y = ground - n.h;
-                              velocityY = 0;
-                          }
-
-                          if (velocityY >= 0) {
-                              for (Node platform : objects) {
-                                  if (!platform.type.equals("PLATFORM"))
-                                      continue;
-
-                                  boolean horizontal =
-                                      n.x + n.w > platform.x &&
-                                      n.x < platform.x + platform.w;
-
-                                  boolean crossed =
-                                      oldBottom <= platform.y &&
-                                      n.y + n.h >= platform.y;
-
-                                  if (horizontal && crossed) {
-                                      n.y = platform.y - n.h;
-                                      velocityY = 0;
-                                  }
-                              }
-                          }
-
-                          if (n.x < 0) n.x = 0;
-                          if (n.x + n.w > getWidth())
-                              n.x = getWidth() - n.w;
-                      }
+                      if (play) postInvalidateDelayed(16);
                   }
 
                   @Override
                   public boolean onTouchEvent(android.view.MotionEvent e) {
-                      float x = e.getX();
-                      float y = e.getY();
+                      float x=e.getX(), y=e.getY();
 
-                      if (playing) {
-                          if (e.getAction() == MotionEvent.ACTION_DOWN ||
-                              e.getAction() == MotionEvent.ACTION_MOVE) {
-                              for (Node n : objects) {
-                                  if (n.type.equals("PLAYER")) {
-                                      n.x = x - n.w / 2;
+                      if (play) {
+                          if (e.getAction() == 0 || e.getAction() == 2) {
+                              for (Obj o : objects)
+                                  if (o.type.equals("PLAYER")) {
+                                      o.x = Math.max(0, Math.min(getWidth()-o.w, x-o.w/2));
                                       break;
                                   }
-                              }
                               invalidate();
                           }
                           return true;
                       }
 
                       switch (e.getAction()) {
-                          case MotionEvent.ACTION_DOWN:
-                              selected = null;
-
-                              for (int i = objects.size() - 1; i >= 0; i--) {
-                                  Node n = objects.get(i);
-
-                                  if (x >= n.x && x <= n.x + n.w &&
-                                      y >= n.y && y <= n.y + n.h) {
-                                      selected = n;
+                          case 0:
+                              selected=null;
+                              for (int i=objects.size()-1; i>=0; i--) {
+                                  Obj o=objects.get(i);
+                                  if (x>=o.x && x<=o.x+o.w && y>=o.y && y<=o.y+o.h) {
+                                      selected=o;
                                       break;
                                   }
                               }
-
-                              lastX = x;
-                              lastY = y;
-                              dragging = selected != null;
+                              lastX=x; lastY=y;
+                              drag=selected!=null;
                               invalidate();
                               return true;
 
-                          case MotionEvent.ACTION_MOVE:
-                              if (dragging && selected != null) {
-                                  selected.x += x - lastX;
-                                  selected.y += y - lastY;
-
-                                  selected.x = Math.max(0, selected.x);
-                                  selected.y = Math.max(0, selected.y);
-
-                                  lastX = x;
-                                  lastY = y;
+                          case 2:
+                              if (drag && selected!=null) {
+                                  selected.x += x-lastX;
+                                  selected.y += y-lastY;
+                                  lastX=x; lastY=y;
                                   invalidate();
                               }
                               return true;
 
-                          case MotionEvent.ACTION_UP:
-                              dragging = false;
+                          case 1:
+                              drag=false;
                               return true;
                       }
-
                       return true;
                   }
               }
@@ -479,9 +342,7 @@ jobs:
           EOF
 
       - name: Build APK
-        run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
-          gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Verify APK
         run: |
