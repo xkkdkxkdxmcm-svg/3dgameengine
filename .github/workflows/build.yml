@@ -1,22 +1,29 @@
-name: APK
-on: [push, workflow_dispatch]
-permissions:
-  contents: write
+name: Android APK Build
+
+on:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v5
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Dosyalari olustur
+
+      - name: Create Android project
         run: |
-          mkdir -p src/main/java/com/engine3d/app src/main/assets
+          mkdir -p app/src/main/java/com/example/wifistatus
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -32,398 +39,112 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = '3dgameengine'
+          rootProject.name = "WifiStatus"
+          include ':app'
           EOF
 
-          cat > build.gradle <<'EOF'
+          cat > app/build.gradle <<'EOF'
           plugins {
               id 'com.android.application' version '8.5.2'
           }
           android {
-              namespace 'com.engine3d.app'
+              namespace 'com.example.wifistatus'
               compileSdk 34
               defaultConfig {
-                  applicationId 'com.engine3d.app'
-                  minSdk 26
-                  targetSdk 29
-                  versionCode 3
-                  versionName '3.0'
+                  applicationId 'com.example.wifistatus'
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
               }
           }
           EOF
 
-          cat > src/main/AndroidManifest.xml <<'EOF'
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <application android:label="3D Engine"
-                  android:hardwareAccelerated="true"
-                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
-                  <activity android:name=".MainActivity" android:exported="true"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <application android:label="WiFi Status" android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
                   </activity>
               </application>
           </manifest>
           EOF
 
-          cat > src/main/java/com/engine3d/app/MainActivity.java <<'EOF'
-          package com.engine3d.app;
+          cat > app/src/main/java/com/example/wifistatus/MainActivity.java <<'EOF'
+          package com.example.wifistatus;
 
           import android.app.Activity;
-          import android.content.Intent;
-          import android.net.Uri;
           import android.os.Bundle;
-          import android.webkit.ValueCallback;
-          import android.webkit.WebChromeClient;
-          import android.webkit.WebResourceRequest;
-          import android.webkit.WebResourceResponse;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-
-          import java.io.IOException;
-          import java.io.InputStream;
+          import android.net.*;
+          import android.view.Gravity;
+          import android.widget.*;
 
           public class MainActivity extends Activity {
-              private ValueCallback<Uri[]> callback;
-              private WebView web;
+              TextView status;
 
               @Override
-              protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  web = new WebView(this);
-                  WebSettings s = web.getSettings();
-                  s.setJavaScriptEnabled(true);
-                  s.setDomStorageEnabled(true);
-                  web.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                          Uri u = r.getUrl();
-                          if (!"app.local".equals(u.getHost())) return null;
-                          String p = u.getPath();
-                          if (p == null || p.equals("/")) p = "/index.html";
-                          try {
-                              InputStream in = getAssets().open(p.substring(1));
-                              String mime = p.endsWith(".js") ? "application/javascript"
-                                      : p.endsWith(".html") ? "text/html" : "application/octet-stream";
-                              return new WebResourceResponse(mime, "UTF-8", in);
-                          } catch (IOException e) {
-                              return null;
-                          }
-                      }
-                  });
-                  web.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
-                          if (callback != null) callback.onReceiveValue(null);
-                          callback = cb;
-                          String[] t = p.getAcceptTypes();
-                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                          i.addCategory(Intent.CATEGORY_OPENABLE);
-                          i.setType(t.length > 0 && t[0].startsWith("image") ? "image/*" : "*/*");
-                          startActivityForResult(i, 1);
-                          return true;
-                      }
-                  });
-                  setContentView(web);
-                  web.loadUrl("https://app.local/index.html");
-              }
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
 
-              @Override
-              protected void onActivityResult(int req, int res, Intent data) {
-                  if (req == 1 && callback != null) {
-                      callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
-                      callback = null;
-                  }
-              }
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setGravity(Gravity.CENTER);
+                  layout.setPadding(32, 32, 32, 32);
+                  layout.setBackgroundColor(0xff101827);
 
-              @Override
-              protected void onPause() {
-                  super.onPause();
-                  web.onPause();
+                  TextView title = new TextView(this);
+                  title.setText("Wi-Fi Durumu");
+                  title.setTextSize(28);
+                  title.setTextColor(0xffffffff);
+                  layout.addView(title);
+
+                  status = new TextView(this);
+                  status.setTextSize(20);
+                  status.setPadding(0, 24, 0, 24);
+                  layout.addView(status);
+
+                  Button refresh = new Button(this);
+                  refresh.setText("Yenile");
+                  refresh.setOnClickListener(v -> updateStatus());
+                  layout.addView(refresh);
+
+                  setContentView(layout);
+                  updateStatus();
               }
 
               @Override
               protected void onResume() {
                   super.onResume();
-                  web.onResume();
+                  if (status != null) updateStatus();
+              }
+
+              void updateStatus() {
+                  ConnectivityManager cm = (ConnectivityManager)
+                      getSystemService(CONNECTIVITY_SERVICE);
+                  Network n = cm.getActiveNetwork();
+                  NetworkCapabilities c = n == null ? null :
+                      cm.getNetworkCapabilities(n);
+
+                  boolean wifi = c != null &&
+                      c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+
+                  status.setText(wifi ? "Wi-Fi bağlı" : "Etkin bağlantı Wi-Fi değil");
+                  status.setTextColor(wifi ? 0xff55dd99 : 0xffffbb55);
               }
           }
           EOF
 
-          cat > src/main/assets/index.html <<'EOF'
-          <!DOCTYPE html>
-          <html><head><meta charset="utf-8">
-          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-          <style>
-          body{margin:0;overflow:hidden;background:#000;color:#fff;font:13px sans-serif;-webkit-user-select:none;user-select:none}
-          canvas{display:block;touch-action:none}
-          #bar{position:fixed;top:0;left:0;right:0;display:flex;gap:4px;padding:6px;overflow-x:auto}
-          button{flex:none;height:32px;border:0;border-radius:8px;background:#000a;color:#fff;padding:0 10px}
-          #panel{position:fixed;right:6px;bottom:6px;width:240px;max-height:62vh;overflow:auto;background:#000b;border-radius:8px;padding:8px}
-          label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:3px 0}
-          input[type=range]{width:105px}
-          #msg{position:fixed;left:8px;bottom:8px;max-width:55%;text-shadow:0 0 3px #000}
-          #fps{position:fixed;right:8px;top:44px;text-shadow:0 0 3px #000}
-          </style></head><body>
-          <div id="bar">
-          <button data-a="box">Küp</button><button data-a="sphere">Küre</button>
-          <button data-a="cylinder">Silindir</button><button data-a="light">Işık</button>
-          <button data-a="tree">Ağaç</button><button data-a="forest">Orman</button>
-          <button data-a="house">Ev</button><button data-a="model">Model</button>
-          <button data-a="sky">Skybox</button><button data-a="nosky">Gök sıfırla</button>
-          <button data-a="panel">Güneş/Efekt</button>
-          <button data-a="translate">Taşı</button><button data-a="rotate">Döndür</button>
-          <button data-a="scale">Boyut</button><button data-a="color">Renk</button>
-          <button data-a="mat">Materyal</button><button data-a="delete">Sil</button>
-          <button data-a="clear">Temizle</button><button data-a="demo">Örnek sahne</button>
-          <button data-a="q">Kalite</button><button data-a="play">Oynat/Dur</button>
-          <button data-a="save">Kaydet</button><button data-a="load">Aç</button>
-          </div>
-          <div id="panel" hidden>
-          <label>Güneş yüksekliği<input type="range" id="h" min="1" max="88" step="0.5" value="9"></label>
-          <label>Güneş yönü<input type="range" id="d" min="0" max="360" step="1" value="180"></label>
-          <label>Güneş gücü<input type="range" id="i" min="0" max="20" step="0.5" value="8"></label>
-          <label>Pozlama<input type="range" id="x" min="0.3" max="2" step="0.05" value="0.8"></label>
-          <label>Bloom<input type="range" id="b" min="0" max="2" step="0.05" value="0.4"></label>
-          <label>Işık huzmesi<input type="range" id="r" min="0" max="2" step="0.05" value="0.9"></label>
-          <label>Lens flare<input type="range" id="l" min="0" max="2" step="0.05" value="0.7"></label>
-          <label>Sis<input type="range" id="f" min="0" max="0.03" step="0.001" value="0.006"></label>
-          </div>
-          <input type="file" id="file" hidden>
-          <input type="file" id="skyfile" accept="image/*" hidden>
-          <div id="fps"></div>
-          <div id="msg"></div>
-          <script src="app.js"></script>
-          </body></html>
-          EOF
+      - name: Install SDK
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
-          cat > app.js <<'EOF'
-          import * as THREE from 'three';
-          import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-          import {TransformControls} from 'three/addons/controls/TransformControls.js';
-          import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-          import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
-          import {Sky} from 'three/addons/objects/Sky.js';
-          import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
-          import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
-          import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
-          import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
-          import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
-          import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-          import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+      - name: Build APK
+        run: gradle :app:assembleDebug
 
-          const $ = id => document.getElementById(id);
-          const msg = t => { $('msg').textContent = t; };
-          window.onerror = m => msg('Hata: ' + m);
-          addEventListener('unhandledrejection', e => msg('Hata: ' + ((e.reason && e.reason.message) || e.reason)));
-
-          const QUAL = [0.7, 1, Math.min(devicePixelRatio, 1.5)];
-          let quality = 2;
-
-          const renderer = new THREE.WebGLRenderer({powerPreference: 'high-performance'});
-          renderer.setPixelRatio(QUAL[quality]);
-          renderer.setSize(innerWidth, innerHeight);
-          renderer.shadowMap.enabled = true;
-          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-          renderer.shadowMap.autoUpdate = false;
-          renderer.toneMapping = THREE.ACESFilmicToneMapping;
-          document.body.appendChild(renderer.domElement);
-          const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
-
-          const scene = new THREE.Scene();
-          scene.fog = new THREE.FogExp2(0xb4c4d6, 0.006);
-          const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 2000);
-          camera.position.set(0, 2.2, 14);
-
-          const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-
-          const SHAFT = `
-          uniform sampler2D tMask;
-          uniform vec2 sunUV;
-          uniform float aspect;
-          varying vec2 vUv;
-          const int N = 44;
-          float glow(vec2 p) {
-            vec2 d = p - sunUV;
-            d.x *= aspect;
-            float r = length(d);
-            return 0.55 * exp(-r * 2.2) + 1.2 * exp(-r * 11.0);
-          }
-          void main() {
-            vec2 delta = (vUv - sunUV) / float(N);
-            float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-            vec2 p = vUv - delta * n;
-            float illum = 1.0;
-            float acc = 0.0;
-            for (int i = 0; i < N; i++) {
-              p -= delta;
-              acc += texture2D(tMask, p).r * glow(p) * illum;
-              illum *= 0.972;
-            }
-            acc = min(acc / float(N), 1.0);
-            float vis = 0.0;
-            for (int i = 0; i < 16; i++) {
-              float a = float(i) * 2.39996;
-              float rr = 0.03 * sqrt((float(i) + 0.5) / 16.0);
-              vis += texture2D(tMask, sunUV + vec2(cos(a) / aspect, sin(a)) * rr).r;
-            }
-            gl_FragColor = vec4(acc, acc, acc, vis / 16.0);
-          }`;
-
-          const COMPOSITE = `
-          uniform sampler2D tDiffuse;
-          uniform sampler2D tShaft;
-          uniform vec2 sunUV;
-          uniform vec3 sunColor;
-          uniform float aspect;
-          uniform float rayStr;
-          uniform float flareStr;
-          varying vec2 vUv;
-          float dist(vec2 a, vec2 b) {
-            vec2 d = a - b;
-            d.x *= aspect;
-            return length(d);
-          }
-          vec3 ghost(float k, float rad, vec3 tint, float amt) {
-            vec2 pos = sunUV + (vec2(0.5) - sunUV) * k;
-            float d = dist(vUv, pos) / rad;
-            float disc = exp(-d * d * d * d);
-            float e = (d - 0.9) * 6.0;
-            float rim = exp(-e * e) * 0.6;
-            return tint * (disc * 0.35 + rim) * amt;
-          }
-          void main() {
-            vec3 col = texture2D(tDiffuse, vUv).rgb;
-            vec4 sh = texture2D(tShaft, vUv);
-            col += sunColor * sh.r * rayStr;
-            if (flareStr > 0.0) {
-              float d = dist(vUv, sunUV);
-              vec3 f = sunColor * exp(-d * 9.0) * 0.8;
-              f += vec3(0.55, 0.75, 1.0) * exp(-abs(vUv.y - sunUV.y) * 70.0) * exp(-abs(vUv.x - sunUV.x) * 2.2) * 0.35;
-              float h = (d - 0.28) * 22.0;
-              f += sunColor * exp(-h * h) * 0.12;
-              f += ghost(0.35, 0.05, vec3(1.0, 0.65, 0.35), 0.5);
-              f += ghost(0.65, 0.09, vec3(0.45, 0.8, 1.0), 0.35);
-              f += ghost(1.00, 0.04, vec3(0.9, 0.5, 1.0), 0.45);
-              f += ghost(1.45, 0.12, vec3(0.5, 1.0, 0.6), 0.22);
-              f += ghost(1.90, 0.06, vec3(1.0, 0.8, 0.45), 0.3);
-              col += f * sh.a * flareStr;
-            }
-            gl_FragColor = vec4(col, 1.0);
-          }`;
-
-          const ENV_FRAG = `
-          varying vec3 vDir;
-          uniform vec3 cTop;
-          uniform vec3 cHor;
-          uniform vec3 cBot;
-          uniform vec3 sunDir;
-          uniform vec3 sunCol;
-          void main() {
-            vec3 d = normalize(vDir);
-            vec3 c = d.y > 0.0 ? mix(cHor, cTop, pow(d.y, 0.5)) : mix(cHor, cBot, pow(-d.y, 0.4));
-            float s = max(dot(d, sunDir), 0.0);
-            c += sunCol * (pow(s, 8.0) * 0.6 + pow(s, 64.0) * 2.0);
-            gl_FragColor = vec4(c, 1.0);
-          }`;
-
-          const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {
-            type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4}));
-          composer.setSize(innerWidth, innerHeight);
-          const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 1.0);
-          const sunPass = new ShaderPass({
-            uniforms: {
-              tDiffuse: {value: null}, tShaft: {value: null},
-              sunUV: {value: new THREE.Vector2()}, sunColor: {value: new THREE.Color()},
-              aspect: {value: innerWidth / innerHeight}, rayStr: {value: 0}, flareStr: {value: 0}
-            },
-            vertexShader: VERT, fragmentShader: COMPOSITE
-          });
-          composer.addPass(new RenderPass(scene, camera));
-          composer.addPass(sunPass);
-          composer.addPass(bloom);
-          composer.addPass(new OutputPass());
-
-          const MW = () => Math.max(2, innerWidth >> 1);
-          const MH = () => Math.max(2, innerHeight >> 1);
-          const rtOpt = {minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter};
-          const maskRT = new THREE.WebGLRenderTarget(MW(), MH(), rtOpt);
-          const shaftRT = new THREE.WebGLRenderTarget(MW(), MH(), {...rtOpt, depthBuffer: false});
-          sunPass.uniforms.tShaft.value = shaftRT.texture;
-          const sunUV = new THREE.Vector2();
-          const shaftMat = new THREE.ShaderMaterial({
-            uniforms: {tMask: {value: maskRT.texture}, sunUV: {value: sunUV}, aspect: {value: innerWidth / innerHeight}},
-            vertexShader: VERT, fragmentShader: SHAFT, depthTest: false, depthWrite: false
-          });
-          const quad = new FullScreenQuad(shaftMat);
-          const BLACK = new THREE.MeshBasicMaterial({color: 0x000000, fog: false, side: THREE.DoubleSide});
-          const WHITE = new THREE.Color(1, 1, 1);
-
-          const sky = new Sky();
-          sky.scale.setScalar(1000);
-          const u = sky.material.uniforms;
-          u.turbidity.value = 6;
-          u.rayleigh.value = 2;
-          u.mieCoefficient.value = 0.005;
-          u.mieDirectionalG.value = 0.8;
-          scene.add(sky);
-
-          const envScene = new THREE.Scene();
-          const envMat = new THREE.ShaderMaterial({
-            side: THREE.BackSide,
-            uniforms: {
-              cTop: {value: new THREE.Color()}, cHor: {value: new THREE.Color()}, cBot: {value: new THREE.Color()},
-              sunDir: {value: new THREE.Vector3()}, sunCol: {value: new THREE.Color()}
-            },
-            vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-            fragmentShader: ENV_FRAG
-          });
-          envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), envMat));
-          const pmrem = new THREE.PMREMGenerator(renderer);
-
-          const sun = new THREE.DirectionalLight(0xffffff, 8);
-          sun.castShadow = true;
-          sun.shadow.mapSize.set(2048, 2048);
-          Object.assign(sun.shadow.camera, {left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 200});
-          sun.shadow.camera.updateProjectionMatrix();
-          sun.shadow.bias = -0.0004;
-          sun.shadow.normalBias = 0.03;
-          scene.add(sun);
-
-          function grassTexture() {
-            const c = document.createElement('canvas');
-            c.width = c.height = 256;
-            const g = c.getContext('2d');
-            g.fillStyle = '#6f8247';
-            g.fillRect(0, 0, 256, 256);
-            for (let i = 0; i < 9000; i++) {
-              const hue = 70 + Math.random() * 30, sat = 30 + Math.random() * 25, lit = 22 + Math.random() * 22;
-              g.fillStyle = 'hsl(' + hue + ',' + sat + '%,' + lit + '%)';
-              g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-            }
-            const t = new THREE.CanvasTexture(c);
-            t.wrapS = t.wrapT = THREE.RepeatWrapping;
-            t.repeat.set(150, 150);
-            t.colorSpace = THREE.SRGBColorSpace;
-            t.anisotropy = 4;
-            return t;
-          }
-          const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64),
-            new THREE.MeshStandardMaterial({map: grassTexture(), roughness: 0.95}));
-          ground.rotation.x = -Math.PI / 2;
-          ground.receiveShadow = true;
-          scene.add(ground);
-
-          const orbit = new OrbitControls(camera, renderer.domElement);
-          orbit.maxPolarAngle = Math.PI / 2 - 0.02;
-          orbit.maxDistance = 120;
-          orbit.minDistance = 1;
-          orbit.target.set(0, 3, 2);
-          orbit.update();
-          const gizmo = new TransformControls(camera, renderer.domElement);
-          gizmo.addEventListener('dragging-chang
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WifiStatus-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
