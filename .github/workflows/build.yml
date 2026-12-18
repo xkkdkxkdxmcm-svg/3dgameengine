@@ -26,16 +26,22 @@ jobs:
       - name: Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install SDK and NDK
+      - name: Accept Android Licenses
+        run: yes | sdkmanager --licenses
+
+      - name: Install Android SDK and NDK
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          sdkmanager "platforms;android-35"
+          sdkmanager "build-tools;35.0.0"
+          sdkmanager "ndk;27.2.12479018"
+          sdkmanager "cmake;3.22.1"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
 
-      - name: Create Android project
+      - name: Create project
         run: |
           mkdir -p app/src/main/java/com/crashlab/app
           mkdir -p app/src/main/cpp
@@ -141,27 +147,33 @@ jobs:
 
                   renderer = new Renderer();
                   view.setRenderer(renderer);
-                  view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+                  view.setRenderMode(
+                      GLSurfaceView.RENDERMODE_CONTINUOUSLY
+                  );
 
                   layout.addView(view);
 
                   TextView title = new TextView(this);
-                  title.setText("CRASH LAB 3D  |  EKRANA DOKUN: ÇARPIŞMA");
+                  title.setText("CRASH LAB 3D  |  DOKUN: ÇARPIŞMA");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(16);
                   title.setPadding(18, 12, 18, 12);
                   title.setBackgroundColor(0xAA101820);
 
-                  FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
-                      -2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL
-                  );
+                  FrameLayout.LayoutParams p =
+                      new FrameLayout.LayoutParams(
+                          -2, -2,
+                          Gravity.TOP | Gravity.CENTER_HORIZONTAL
+                      );
+
                   layout.addView(title, p);
 
                   view.setOnTouchListener((v, event) -> {
                       if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                          renderer.touch(event.getX() / v.getWidth(),
-                                         event.getY() / v.getHeight());
-                          return true;
+                          renderer.touch(
+                              event.getX() / v.getWidth(),
+                              event.getY() / v.getHeight()
+                          );
                       }
                       return true;
                   });
@@ -241,7 +253,7 @@ jobs:
           #include <cmath>
 
           GLuint program;
-          GLint posLoc, colorLoc, scaleLoc, offsetLoc;
+          GLint colorLoc, scaleLoc, offsetLoc;
           GLint impactLoc, damageLoc;
 
           float hitX = 0.0f;
@@ -267,29 +279,33 @@ jobs:
               "void main(){gl_FragColor=uColor;}";
 
           GLuint compile(GLenum type, const char* source) {
-              GLuint s=glCreateShader(type);
-              glShaderSource(s,1,&source,nullptr);
+              GLuint s = glCreateShader(type);
+              glShaderSource(s, 1, &source, nullptr);
               glCompileShader(s);
               return s;
           }
 
           GLuint makeProgram() {
-              GLuint vs=compile(GL_VERTEX_SHADER,vertexShader);
-              GLuint fs=compile(GL_FRAGMENT_SHADER,fragmentShader);
-              GLuint p=glCreateProgram();
-              glAttachShader(p,vs);
-              glAttachShader(p,fs);
-              glBindAttribLocation(p,0,"aPos");
+              GLuint vs = compile(GL_VERTEX_SHADER, vertexShader);
+              GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentShader);
+              GLuint p = glCreateProgram();
+
+              glAttachShader(p, vs);
+              glAttachShader(p, fs);
+              glBindAttribLocation(p, 0, "aPos");
               glLinkProgram(p);
+
               glDeleteShader(vs);
               glDeleteShader(fs);
               return p;
           }
 
-          void box(float x,float y,float z,
-                   float sx,float sy,float sz,
-                   float r,float g,float b,float damage) {
-
+          void box(
+              float x, float y, float z,
+              float sx, float sy, float sz,
+              float r, float g, float b,
+              float damage
+          ) {
               const GLfloat vertices[] = {
                   -1,-1,1, 1,-1,1, 1,1,1,
                   -1,-1,1, 1,1,1, -1,1,1,
@@ -305,81 +321,100 @@ jobs:
                   -1,-1,-1, 1,-1,1, -1,-1,1
               };
 
-              glUniform3f(scaleLoc,sx,sy,sz);
-              glUniform3f(offsetLoc,x,y,z);
-              glUniform4f(colorLoc,r,g,b,1.0f);
-              glUniform1f(damageLoc,damage);
-              glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,0,vertices);
+              glUniform3f(scaleLoc, sx, sy, sz);
+              glUniform3f(offsetLoc, x, y, z);
+              glUniform4f(colorLoc, r, g, b, 1.0f);
+              glUniform1f(damageLoc, damage);
+
+              glVertexAttribPointer(
+                  0, 3, GL_FLOAT, GL_FALSE, 0, vertices
+              );
               glEnableVertexAttribArray(0);
-              glDrawArrays(GL_TRIANGLES,0,36);
+              glDrawArrays(GL_TRIANGLES, 0, 36);
           }
 
           extern "C"
           JNIEXPORT void JNICALL
           Java_com_crashlab_app_MainActivity_00024Renderer_init(
-              JNIEnv*, jobject) {
-              program=makeProgram();
+              JNIEnv*, jobject
+          ) {
+              program = makeProgram();
               glEnable(GL_DEPTH_TEST);
-              glClearColor(0.035f,0.055f,0.08f,1.0f);
+              glClearColor(0.035f, 0.055f, 0.08f, 1.0f);
           }
 
           extern "C"
           JNIEXPORT void JNICALL
           Java_com_crashlab_app_MainActivity_00024Renderer_resize(
-              JNIEnv*, jobject, jint w, jint h) {
-              glViewport(0,0,w,h);
+              JNIEnv*, jobject, jint w, jint h
+          ) {
+              glViewport(0, 0, w, h);
           }
 
           extern "C"
           JNIEXPORT void JNICALL
           Java_com_crashlab_app_MainActivity_00024Renderer_impact(
-              JNIEnv*, jobject, jfloat x, jfloat y) {
-              hitX=(x-0.5f)*1.2f;
-              hitY=(0.5f-y)*0.5f;
-              damaged=true;
+              JNIEnv*, jobject, jfloat x, jfloat y
+          ) {
+              hitX = (x - 0.5f) * 1.2f;
+              hitY = (0.5f - y) * 0.5f;
+              damaged = true;
           }
 
           extern "C"
           JNIEXPORT void JNICALL
           Java_com_crashlab_app_MainActivity_00024Renderer_draw(
-              JNIEnv*, jobject) {
+              JNIEnv*, jobject
+          ) {
+              glClear(
+                  GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT
+              );
 
-              glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
               glUseProgram(program);
 
-              posLoc=0;
-              colorLoc=glGetUniformLocation(program,"uColor");
-              scaleLoc=glGetUniformLocation(program,"uScale");
-              offsetLoc=glGetUniformLocation(program,"uOffset");
-              impactLoc=glGetUniformLocation(program,"uImpact");
-              damageLoc=glGetUniformLocation(program,"uDamage");
+              colorLoc = glGetUniformLocation(program, "uColor");
+              scaleLoc = glGetUniformLocation(program, "uScale");
+              offsetLoc = glGetUniformLocation(program, "uOffset");
+              impactLoc = glGetUniformLocation(program, "uImpact");
+              damageLoc = glGetUniformLocation(program, "uDamage");
 
-              glUniform2f(impactLoc,hitX,hitY);
+              glUniform2f(impactLoc, hitX, hitY);
 
-              // Araç gövdesi
-              box(0.0f,-0.12f,0.0f,
-                  0.58f,0.19f,0.22f,
-                  0.08f,0.48f,0.95f,damaged?1.0f:0.0f);
+              // Aracın ana gövdesi
+              box(
+                  0.0f, -0.12f, 0.0f,
+                  0.58f, 0.19f, 0.22f,
+                  0.08f, 0.48f, 0.95f,
+                  damaged ? 1.0f : 0.0f
+              );
 
-              // Kabin
-              box(0.0f,0.16f,0.0f,
-                  0.31f,0.16f,0.18f,
-                  0.12f,0.75f,0.95f,0.0f);
+              // Araç kabini
+              box(
+                  0.0f, 0.16f, 0.0f,
+                  0.31f, 0.16f, 0.18f,
+                  0.12f, 0.75f, 0.95f, 0.0f
+              );
 
               // Tekerlekler
-              box(-0.38f,-0.34f,0.20f,0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
-              box(0.38f,-0.34f,0.20f,0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
-              box(-0.38f,-0.34f,-0.20f,0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
-              box(0.38f,-0.34f,-0.20f,0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
+              box(-0.38f,-0.34f,0.20f,
+                  0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
+
+              box(0.38f,-0.34f,0.20f,
+                  0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
+
+              box(-0.38f,-0.34f,-0.20f,
+                  0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
+
+              box(0.38f,-0.34f,-0.20f,
+                  0.13f,0.13f,0.06f,0.025f,0.025f,0.03f,0.0f);
           }
           EOF
 
       - name: Build APK
         run: gradle assembleDebug
 
-      - name: Check APK
-        run: |
-          test -f app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify APK
+        run: test -f app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
