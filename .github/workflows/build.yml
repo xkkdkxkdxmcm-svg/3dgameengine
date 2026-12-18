@@ -1,5 +1,5 @@
 
-name: Delete All Repository Files
+name: DELETE EVERYTHING
 
 on:
   workflow_dispatch:
@@ -8,24 +8,37 @@ permissions:
   contents: write
 
 jobs:
-  clean:
+  delete:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Delete Everything
+      - name: Delete All Files
+        shell: bash
         run: |
-          git rm -r -f .
-          git clean -fdx
+          shopt -s dotglob
+          for item in *; do
+            if [ "$item" != ".git" ]; then
+              rm -rf -- "$item"
+            fi
+          done
 
-      - name: Commit Changes
+      - name: Commit Deletion
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Delete all repository files"
-          git push
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "Silinecek dosya bulunamadı."
+            exit 0
+          fi
+
+          git commit -m "Delete all repository contents"
+          git push origin HEAD:${GITHUB_REF_NAME}
           
