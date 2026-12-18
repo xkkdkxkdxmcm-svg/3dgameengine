@@ -1,50 +1,22 @@
-
-name: NOVA 2D Engine APK
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-
+name: APK
+on: [push, workflow_dispatch]
 permissions:
-  contents: read
-
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept SDK licenses
-        run: yes | sdkmanager --licenses || true
-
-      - name: Install Android packages
-        run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-34" \
-            "build-tools;34.0.0"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.7'
-
-      - name: Create project
+      - name: Dosyalari olustur
         run: |
-          mkdir -p app/src/main/java/com/nova/game2d
+          mkdir -p src/main/java/com/engine3d/app src/main/assets
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -60,300 +32,877 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = 'Nova2DEngine'
-          include ':app'
+          rootProject.name = '3dgameengine'
           EOF
 
           cat > build.gradle <<'EOF'
           plugins {
-              id 'com.android.application' version '8.5.2' apply false
+              id 'com.android.application' version '8.5.2'
           }
-          EOF
-
-          cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application'
-          }
-
           android {
-              namespace 'com.nova.game2d'
+              namespace 'com.engine3d.app'
               compileSdk 34
-
               defaultConfig {
-                  applicationId 'com.nova.game2d'
-                  minSdk 23
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  applicationId 'com.engine3d.app'
+                  minSdk 26
+                  targetSdk 29
+                  versionCode 4
+                  versionName '4.0'
               }
           }
           EOF
 
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          cat > src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application
-                  android:label="NOVA 2D ENGINE"
-                  android:theme="@android:style/Theme.Material.NoActionBar">
-                  <activity
-                      android:name=".MainActivity"
-                      android:screenOrientation="landscape"
-                      android:exported="true">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="3D Engine"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/java/com/nova/game2d/MainActivity.java <<'EOF'
-          package com.nova.game2d;
+          cat > src/main/java/com/engine3d/app/MainActivity.java <<'EOF'
+          package com.engine3d.app;
 
           import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
           import android.os.Bundle;
-          import android.graphics.*;
-          import android.view.*;
-          import android.widget.*;
-          import java.util.*;
+          import android.view.WindowManager;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          import java.io.IOException;
+          import java.io.InputStream;
 
           public class MainActivity extends Activity {
-              Engine engine;
+              private ValueCallback<Uri[]> callback;
+              private WebView web;
 
               @Override
-              public void onCreate(Bundle b) {
+              protected void onCreate(Bundle b) {
                   super.onCreate(b);
-                  getWindow().setFlags(1024, 1024);
-
-                  LinearLayout root = new LinearLayout(this);
-                  root.setOrientation(1);
-                  root.setBackgroundColor(0xff101827);
-
-                  LinearLayout bar = new LinearLayout(this);
-                  bar.setOrientation(0);
-
-                  engine = new Engine();
-
-                  add(bar, "OYUNCU +", () -> engine.add("PLAYER"));
-                  add(bar, "PLATFORM +", () -> engine.add("PLATFORM"));
-                  add(bar, "SİL", () -> engine.remove());
-                  add(bar, "TEST", () -> engine.play = !engine.play);
-                  add(bar, "DURDUR", () -> engine.play = false);
-                  add(bar, "KAYDET", () -> engine.save());
-                  add(bar, "YÜKLE", () -> engine.load());
-
-                  HorizontalScrollView scroll = new HorizontalScrollView(this);
-                  scroll.addView(bar);
-                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 58));
-                  root.addView(engine, new LinearLayout.LayoutParams(-1, 0, 1));
-
-                  setContentView(root);
-              }
-
-              void add(LinearLayout bar, String name, Runnable action) {
-                  Button button = new Button(this);
-                  button.setText(name);
-                  button.setTextSize(10);
-                  button.setOnClickListener(v -> action.run());
-                  bar.addView(button);
-              }
-
-              class Obj {
-                  float x, y, w, h;
-                  String type;
-                  int color;
-
-                  Obj(float x, float y, float w, float h, String type) {
-                      this.x=x; this.y=y; this.w=w; this.h=h;
-                      this.type=type;
-                      color = type.equals("PLAYER") ? 0xff20aaff : 0xff43bb77;
-                  }
-              }
-
-              class Engine extends View {
-                  Paint paint = new Paint(3);
-                  ArrayList<Obj> objects = new ArrayList<>();
-                  Obj selected;
-                  boolean play = false, drag = false;
-                  float lastX, lastY, velocity = 0;
-                  android.content.SharedPreferences prefs;
-
-                  Engine() {
-                      super(MainActivity.this);
-                      prefs = getSharedPreferences("scene", 0);
-                      objects.add(new Obj(100, 100, 55, 70, "PLAYER"));
-                      objects.add(new Obj(40, 400, 300, 30, "PLATFORM"));
-                  }
-
-                  void add(String type) {
-                      if (play) return;
-                      Obj o = type.equals("PLAYER")
-                          ? new Obj(100, 100, 55, 70, type)
-                          : new Obj(180, 300, 180, 30, type);
-                      objects.add(o);
-                      selected = o;
-                      invalidate();
-                  }
-
-                  void remove() {
-                      if (!play && selected != null) {
-                          objects.remove(selected);
-                          selected = null;
-                          invalidate();
-                      }
-                  }
-
-                  void save() {
-                      StringBuilder s = new StringBuilder();
-                      for (Obj o : objects) {
-                          s.append(o.x).append(",").append(o.y).append(",")
-                           .append(o.w).append(",").append(o.h).append(",")
-                           .append(o.type).append(";");
-                      }
-                      prefs.edit().putString("data", s.toString()).apply();
-                      Toast.makeText(MainActivity.this, "Kaydedildi", 0).show();
-                  }
-
-                  void load() {
-                      String s = prefs.getString("data", "");
-                      if (s.isEmpty()) return;
-                      objects.clear();
-                      selected = null;
-                      try {
-                          for (String item : s.split(";")) {
-                              if (item.isEmpty()) continue;
-                              String[] a = item.split(",");
-                              objects.add(new Obj(
-                                  Float.parseFloat(a[0]),
-                                  Float.parseFloat(a[1]),
-                                  Float.parseFloat(a[2]),
-                                  Float.parseFloat(a[3]), a[4]));
-                          }
-                      } catch (Exception e) {
-                          Toast.makeText(MainActivity.this, "Kayıt hatası", 0).show();
-                      }
-                      play = false;
-                      invalidate();
-                  }
-
-                  void physics() {
-                      for (Obj o : objects) {
-                          if (!o.type.equals("PLAYER")) continue;
-                          velocity += 0.6f;
-                          o.y += velocity;
-                          float floor = getHeight() - o.h - 20;
-                          if (o.y > floor) {
-                              o.y = floor;
-                              velocity = 0;
-                          }
-                          for (Obj p : objects) {
-                              if (p.type.equals("PLATFORM") &&
-                                  o.x + o.w > p.x && o.x < p.x + p.w &&
-                                  o.y + o.h >= p.y &&
-                                  o.y + o.h <= p.y + p.h + 10 && velocity >= 0) {
-                                  o.y = p.y - o.h;
-                                  velocity = 0;
-                              }
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          Uri u = r.getUrl();
+                          if (!"app.local".equals(u.getHost())) return null;
+                          String p = u.getPath();
+                          if (p == null || p.equals("/")) p = "/index.html";
+                          try {
+                              InputStream in = getAssets().open(p.substring(1));
+                              String mime = p.endsWith(".js") ? "application/javascript"
+                                      : p.endsWith(".html") ? "text/html" : "application/octet-stream";
+                              return new WebResourceResponse(mime, "UTF-8", in);
+                          } catch (IOException e) {
+                              return null;
                           }
                       }
-                  }
-
-                  @Override
-                  protected void onDraw(Canvas c) {
-                      c.drawColor(0xff131d30);
-                      paint.setColor(0xff29364b);
-                      paint.setStrokeWidth(1);
-
-                      for (int x=0; x<getWidth(); x+=40)
-                          c.drawLine(x, 0, x, getHeight(), paint);
-                      for (int y=0; y<getHeight(); y+=40)
-                          c.drawLine(0, y, getWidth(), y, paint);
-
-                      if (play) physics();
-
-                      for (Obj o : objects) {
-                          paint.setColor(o.color);
-                          c.drawRoundRect(o.x, o.y, o.x+o.w, o.y+o.h, 5, 5, paint);
-
-                          if (o == selected && !play) {
-                              paint.setColor(-1);
-                              paint.setStyle(Paint.Style.STROKE);
-                              paint.setStrokeWidth(3);
-                              c.drawRect(o.x-4, o.y-4, o.x+o.w+4, o.y+o.h+4, paint);
-                              paint.setStyle(Paint.Style.FILL);
-                          }
-                      }
-
-                      paint.setColor(-1);
-                      paint.setTextSize(16);
-                      c.drawText(play ? "TEST MODU" : "2D SAHNE EDITORU", 15, 25, paint);
-
-                      if (play) postInvalidateDelayed(16);
-                  }
-
-                  @Override
-                  public boolean onTouchEvent(android.view.MotionEvent e) {
-                      float x=e.getX(), y=e.getY();
-
-                      if (play) {
-                          if (e.getAction() == 0 || e.getAction() == 2) {
-                              for (Obj o : objects)
-                                  if (o.type.equals("PLAYER")) {
-                                      o.x = Math.max(0, Math.min(getWidth()-o.w, x-o.w/2));
-                                      break;
-                                  }
-                              invalidate();
-                          }
+                  });
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          if (callback != null) callback.onReceiveValue(null);
+                          callback = cb;
+                          Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("*/*");
+                          startActivityForResult(i, 1);
                           return true;
                       }
+                  });
+                  setContentView(web);
+                  web.loadUrl("https://app.local/index.html");
+              }
 
-                      switch (e.getAction()) {
-                          case 0:
-                              selected=null;
-                              for (int i=objects.size()-1; i>=0; i--) {
-                                  Obj o=objects.get(i);
-                                  if (x>=o.x && x<=o.x+o.w && y>=o.y && y<=o.y+o.h) {
-                                      selected=o;
-                                      break;
-                                  }
-                              }
-                              lastX=x; lastY=y;
-                              drag=selected!=null;
-                              invalidate();
-                              return true;
-
-                          case 2:
-                              if (drag && selected!=null) {
-                                  selected.x += x-lastX;
-                                  selected.y += y-lastY;
-                                  lastX=x; lastY=y;
-                                  invalidate();
-                              }
-                              return true;
-
-                          case 1:
-                              drag=false;
-                              return true;
-                      }
-                      return true;
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  if (req == 1 && callback != null) {
+                      callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                      callback = null;
                   }
+              }
+
+              @Override
+              protected void onPause() {
+                  web.evaluateJavascript("window.__autosave&&window.__autosave()", null);
+                  super.onPause();
+                  web.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
               }
           }
           EOF
 
-      - name: Build APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+          cat > src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>
+          body{margin:0;overflow:hidden;background:#000;color:#fff;font:13px sans-serif;-webkit-user-select:none;user-select:none}
+          canvas{display:block;touch-action:none}
+          #bar{position:fixed;top:0;left:0;right:0;display:flex;gap:4px;padding:6px;overflow-x:auto}
+          button{flex:none;height:32px;border:0;border-radius:8px;background:#000a;color:#fff;padding:0 10px}
+          #panel{position:fixed;right:6px;top:44px;width:285px;max-height:calc(100vh - 56px);overflow:auto;background:#000c;border-radius:8px;padding:8px}
+          summary{font-weight:bold;padding:5px 0;color:#9cf}
+          label{display:flex;align-items:center;gap:6px;margin:3px 0}
+          label span{flex:1}
+          input[type=range]{width:105px}
+          input[type=color]{width:105px;height:26px;border:0;padding:0}
+          label b{width:68px;text-align:right;font-weight:normal;font-size:11px}
+          #msg{position:fixed;left:8px;bottom:8px;max-width:55%;text-shadow:0 0 3px #000}
+          #fps{position:fixed;left:8px;top:44px;text-shadow:0 0 3px #000}
+          </style></head><body>
+          <div id="bar">
+          <button data-a="box">Küp</button><button data-a="sphere">Küre</button>
+          <button data-a="cylinder">Silindir</button><button data-a="light">Işık</button>
+          <button data-a="tree">Ağaç</button><button data-a="forest">Orman</button>
+          <button data-a="house">Ev</button><button data-a="model">Model</button>
+          <button data-a="sky">Skybox</button><button data-a="nosky">Gök sıfırla</button>
+          <button data-a="panel">Ayarlar</button>
+          <button data-a="translate">Taşı</button><button data-a="rotate">Döndür</button>
+          <button data-a="scale">Boyut</button><button data-a="color">Renk</button>
+          <button data-a="mat">Materyal</button><button data-a="delete">Sil</button>
+          <button data-a="clear">Temizle</button><button data-a="demo">Örnek sahne</button>
+          <button data-a="q">Kalite</button><button data-a="play">Oynat/Dur</button>
+          <button data-a="save">Kaydet</button><button data-a="load">Aç</button>
+          </div>
+          <div id="panel" hidden></div>
+          <input type="file" id="file" hidden>
+          <input type="file" id="skyfile" hidden>
+          <div id="fps"></div>
+          <div id="msg"></div>
+          <script src="app.js"></script>
+          </body></html>
+          EOF
 
-      - name: Verify APK
-        run: |
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          cat > app.js <<'EOF'
+          import * as THREE from 'three';
+          import * as CANNON from 'cannon-es';
+          import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+          import {TransformControls} from 'three/addons/controls/TransformControls.js';
+          import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+          import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+          import {EXRLoader} from 'three/addons/loaders/EXRLoader.js';
+          import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+          import {Sky} from 'three/addons/objects/Sky.js';
+          import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
+          import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
+          import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
+          import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
+          import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+          import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+          import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: NOVA-2D-ENGINE-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
-          
+          const $ = id => document.getElementById(id);
+          const msg = t => { $('msg').textContent = t; };
+          window.onerror = m => { msg('Hata: ' + m); };
+          addEventListener('unhandledrejection', e => msg('Hata: ' + ((e.reason && e.reason.message) || e.reason)));
+
+          // ---------- AYAR PANELI ----------
+          const MAXRES = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
+          const onoff = v => (v ? 'Açık' : 'Kapalı');
+          const UI = [
+            ['Güneş', 'sun', [
+              ['h', 'Yükseklik', 1, 89, 0.5, 12, v => v + '°'],
+              ['d', 'Yön', 0, 360, 1, 180, v => v + '°'],
+              ['i', 'Güç', 0, 30, 0.5, 8],
+              ['gl', 'Parlama boyutu', 0.3, 3, 0.05, 1],
+              ['tb', 'Gökyüzü pusu', 0.5, 20, 0.5, 6],
+              ['ry', 'Gök mavisi', 0, 5, 0.1, 2]
+            ]],
+            ['Görüntü ve yansıma', 'view', [
+              ['x', 'Pozlama', 0.2, 3, 0.05, 0.8],
+              ['am', 'Ortam ışığı', 0, 3, 0.05, 0.5],
+              ['rf', 'Yansıma gücü', 0, 3, 0.05, 1],
+              ['gw', 'Zemin pürüzlülüğü', 0.05, 1, 0.05, 0.9],
+              ['sb', 'HDR gök parlaklığı', 0, 3, 0.05, 1],
+              ['b', 'Bloom gücü', 0, 2, 0.05, 0.4],
+              ['bt', 'Bloom eşiği', 0, 2, 0.05, 1],
+              ['br', 'Bloom yarıçapı', 0, 1, 0.05, 0.5],
+              ['r', 'Işık huzmesi', 0, 3, 0.05, 0.9],
+              ['l', 'Lens flare', 0, 3, 0.05, 0.7],
+              ['f', 'Sis', 0, 0.03, 0.001, 0.004]
+            ]],
+            ['Gölge', 'shadow', [
+              ['so', 'Gölge', 0, 1, 1, 1, onoff],
+              ['sm', 'Gölge çözünürlüğü', 8, 12, 1, 10, v => String(1 << v)],
+              ['sd', 'Gölge alanı', 5, 120, 1, 32, v => v + ' m'],
+              ['sr', 'Gölge yumuşaklığı', 0, 12, 0.5, 2]
+            ]],
+            ['Çözünürlük', 'res', [
+              ['rs', 'Ekran çözünürlüğü', 0.3, MAXRES, 0.05, 1,
+                v => Math.round(innerWidth * v) + 'x' + Math.round(innerHeight * v)],
+              ['aa', 'Kenar yumuşatma', 0, 2, 1, 1, v => ['Kapalı', '2x', '4x'][v]],
+              ['ar', 'Otomatik çözünürlük', 0, 1, 1, 1, onoff]
+            ]],
+            ['Fizik', 'phys', [
+              ['gr', 'Yerçekimi', 0, 30, 0.1, 9.8],
+              ['bn', 'Zıplama', 0, 1, 0.05, 0.25],
+              ['fr', 'Sürtünme', 0, 1.5, 0.05, 0.5]
+            ]],
+            ['Seçili nesne', 'obj', [
+              ['co', 'Renk', 'color'],
+              ['ro', 'Pürüzlülük', 0, 1, 0.01, 0.3],
+              ['me', 'Metalik', 0, 1, 0.01, 0.5],
+              ['em', 'Parlama', 0, 10, 0.1, 0],
+              ['op', 'Saydamlık', 0.05, 1, 0.05, 1]
+            ]]
+          ];
+          const FMT = {}, GRP = {}, IDS = [];
+          (function buildUI() {
+            const panel = $('panel');
+            UI.forEach((g, gi) => {
+              const det = document.createElement('details');
+              det.open = gi === 0;
+              const sum = document.createElement('summary');
+              sum.textContent = g[0];
+              det.appendChild(sum);
+              g[2].forEach(r => {
+                GRP[r[0]] = g[1];
+                const lab = document.createElement('label');
+                const nm = document.createElement('span');
+                nm.textContent = r[1];
+                lab.appendChild(nm);
+                const inp = document.createElement('input');
+                inp.id = r[0];
+                if (r[2] === 'color') {
+                  inp.type = 'color';
+                  inp.value = '#4488ff';
+                  lab.appendChild(inp);
+                } else {
+                  inp.type = 'range';
+                  inp.min = r[2];
+                  inp.max = r[3];
+                  inp.step = r[4];
+                  inp.value = r[5];
+                  if (r[6]) FMT[r[0]] = r[6];
+                  const val = document.createElement('b');
+                  val.id = r[0] + '_v';
+                  lab.appendChild(inp);
+                  lab.appendChild(val);
+                }
+                if (g[1] !== 'obj') IDS.push(r[0]);
+                det.appendChild(lab);
+              });
+              panel.appendChild(det);
+            });
+          })();
+          const V = id => +$(id).value;
+          function showVal(id) {
+            const el = $(id + '_v');
+            if (!el) return;
+            const v = V(id);
+            el.textContent = FMT[id] ? FMT[id](v) : String(Math.round(v * 1000) / 1000);
+          }
+
+          // ---------- DURUM ----------
+          let items = [], selected = null, playing = false, colorIdx = 0;
+          let skyData = null, skyTex = null, env = null, envTimer = 0;
+          let needRender = 3, shadowDirty = true, lastRender = 0, lastT = performance.now();
+          const P = {r: 0.9, l: 0.7, gl: 1, rf: 1};
+          function wake(sh) {
+            needRender = 3;
+            if (sh) shadowDirty = true;
+          }
+
+          // ---------- RENDERER ----------
+          const renderer = new THREE.WebGLRenderer({powerPreference: 'high-performance', stencil: false});
+          renderer.setPixelRatio(1);
+          renderer.setSize(innerWidth, innerHeight);
+          renderer.shadowMap.enabled = true;
+          renderer.shadowMap.type = THREE.PCFShadowMap;
+          renderer.shadowMap.autoUpdate = false;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          document.body.appendChild(renderer.domElement);
+          const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+
+          const scene = new THREE.Scene();
+          scene.fog = new THREE.FogExp2(0xb4c4d6, 0.004);
+          const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 2000);
+          camera.position.set(0, 2.2, 14);
+          const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x6b5a44, 0.5);
+          scene.add(hemi);
+
+          const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+
+          const SHAFT = `
+          uniform sampler2D tMask;
+          uniform vec2 sunUV;
+          uniform float aspect;
+          uniform float glowK;
+          varying vec2 vUv;
+          const int N = 36;
+          float glow(vec2 p) {
+            vec2 d = p - sunUV;
+            d.x *= aspect;
+            float r = length(d) / glowK;
+            return 0.55 * exp(-r * 2.2) + 1.2 * exp(-r * 11.0);
+          }
+          void main() {
+            vec2 delta = (vUv - sunUV) / float(N);
+            float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+            vec2 p = vUv - delta * n;
+            float illum = 1.0;
+            float acc = 0.0;
+            for (int i = 0; i < N; i++) {
+              p -= delta;
+              acc += texture2D(tMask, p).r * glow(p) * illum;
+              illum *= 0.97;
+            }
+            acc = min(acc / float(N), 1.0);
+            float vis = 0.0;
+            for (int i = 0; i < 12; i++) {
+              float a = float(i) * 2.39996;
+              float rr = 0.03 * sqrt((float(i) + 0.5) / 12.0);
+              vis += texture2D(tMask, sunUV + vec2(cos(a) / aspect, sin(a)) * rr).r;
+            }
+            gl_FragColor = vec4(acc, acc, acc, vis / 12.0);
+          }`;
+
+          const COMPOSITE = `
+          uniform sampler2D tDiffuse;
+          uniform sampler2D tShaft;
+          uniform vec2 sunUV;
+          uniform vec3 sunColor;
+          uniform float aspect;
+          uniform float rayStr;
+          uniform float flareStr;
+          uniform float glowK;
+          varying vec2 vUv;
+          float dist(vec2 a, vec2 b) {
+            vec2 d = a - b;
+            d.x *= aspect;
+            return length(d);
+          }
+          vec3 ghost(float k, float rad, vec3 tint, float amt) {
+            vec2 pos = sunUV + (vec2(0.5) - sunUV) * k;
+            float d = dist(vUv, pos) / rad;
+            float disc = exp(-d * d * d * d);
+            float e = (d - 0.9) * 6.0;
+            float rim = exp(-e * e) * 0.6;
+            return tint * (disc * 0.35 + rim) * amt;
+          }
+          void main() {
+            vec3 col = texture2D(tDiffuse, vUv).rgb;
+            if (rayStr > 0.0 || flareStr > 0.0) {
+              vec4 sh = texture2D(tShaft, vUv);
+              col += sunColor * sh.r * rayStr;
+              if (flareStr > 0.0) {
+                float d = dist(vUv, sunUV);
+                vec3 f = sunColor * exp(-d * 9.0 / glowK) * 0.8;
+                f += vec3(0.55, 0.75, 1.0) * exp(-abs(vUv.y - sunUV.y) * 70.0) * exp(-abs(vUv.x - sunUV.x) * 2.2) * 0.35;
+                float h = (d - 0.28) * 22.0;
+                f += sunColor * exp(-h * h) * 0.12;
+                f += ghost(0.35, 0.05, vec3(1.0, 0.65, 0.35), 0.5);
+                f += ghost(0.65, 0.09, vec3(0.45, 0.8, 1.0), 0.35);
+                f += ghost(1.00, 0.04, vec3(0.9, 0.5, 1.0), 0.45);
+                f += ghost(1.45, 0.12, vec3(0.5, 1.0, 0.6), 0.22);
+                f += ghost(1.90, 0.06, vec3(1.0, 0.8, 0.45), 0.3);
+                col += f * sh.a * flareStr;
+              }
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }`;
+
+          const ENV_FRAG = `
+          varying vec3 vDir;
+          uniform vec3 cTop;
+          uniform vec3 cHor;
+          uniform vec3 cBot;
+          uniform vec3 sunDir;
+          uniform vec3 sunCol;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 c = d.y > 0.0 ? mix(cHor, cTop, pow(d.y, 0.5)) : mix(cHor, cBot, pow(-d.y, 0.4));
+            float s = max(dot(d, sunDir), 0.0);
+            c += sunCol * (pow(s, 8.0) * 0.6 + pow(s, 64.0) * 2.0);
+            gl_FragColor = vec4(c, 1.0);
+          }`;
+
+          // ---------- POST ISLEME ----------
+          const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {
+            type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 0}));
+          composer.setSize(innerWidth, innerHeight);
+          const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 1.0);
+          const sunPass = new ShaderPass({
+            uniforms: {
+              tDiffuse: {value: null}, tShaft: {value: null},
+              sunUV: {value: new THREE.Vector2()}, sunColor: {value: new THREE.Color()},
+              aspect: {value: innerWidth / innerHeight}, rayStr: {value: 0}, flareStr: {value: 0}, glowK: {value: 1}
+            },
+            vertexShader: VERT, fragmentShader: COMPOSITE
+          });
+          composer.addPass(new RenderPass(scene, camera));
+          composer.addPass(sunPass);
+          composer.addPass(bloom);
+          composer.addPass(new OutputPass());
+
+          const MW = () => Math.max(2, Math.round(innerWidth * 0.4));
+          const MH = () => Math.max(2, Math.round(innerHeight * 0.4));
+          const rtOpt = {minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter};
+          const maskRT = new THREE.WebGLRenderTarget(MW(), MH(), rtOpt);
+          const shaftRT = new THREE.WebGLRenderTarget(MW(), MH(), {...rtOpt, depthBuffer: false});
+          sunPass.uniforms.tShaft.value = shaftRT.texture;
+          const sunUV = new THREE.Vector2();
+          const shaftMat = new THREE.ShaderMaterial({
+            uniforms: {tMask: {value: maskRT.texture}, sunUV: {value: sunUV},
+              aspect: {value: innerWidth / innerHeight}, glowK: {value: 1}},
+            vertexShader: VERT, fragmentShader: SHAFT, depthTest: false, depthWrite: false
+          });
+          const quad = new FullScreenQuad(shaftMat);
+          const BLACK = new THREE.MeshBasicMaterial({color: 0x000000, fog: false, side: THREE.DoubleSide});
+          const WHITE = new THREE.Color(1, 1, 1);
+
+          // ---------- GOKYUZU / ORTAM ----------
+          const sky = new Sky();
+          sky.scale.setScalar(1000);
+          const u = sky.material.uniforms;
+          u.mieCoefficient.value = 0.005;
+          u.mieDirectionalG.value = 0.8;
+          scene.add(sky);
+
+          const envScene = new THREE.Scene();
+          const envMat = new THREE.ShaderMaterial({
+            side: THREE.BackSide,
+            uniforms: {
+              cTop: {value: new THREE.Color()}, cHor: {value: new THREE.Color()}, cBot: {value: new THREE.Color()},
+              sunDir: {value: new THREE.Vector3()}, sunCol: {value: new THREE.Color()}
+            },
+            vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: ENV_FRAG
+          });
+          envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), envMat));
+          const pmrem = new THREE.PMREMGenerator(renderer);
+
+          const sun = new THREE.DirectionalLight(0xffffff, 8);
+          sun.castShadow = true;
+          sun.shadow.mapSize.set(1024, 1024);
+          sun.shadow.camera.near = 1;
+          sun.shadow.camera.far = 240;
+          sun.shadow.bias = -0.0004;
+          scene.add(sun);
+
+          function grassTexture() {
+            const c = document.createElement('canvas');
+            c.width = c.height = 256;
+            const g = c.getContext('2d');
+            g.fillStyle = '#6f8247';
+            g.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 9000; i++) {
+              const hue = 70 + Math.random() * 30, sat = 30 + Math.random() * 25, lit = 22 + Math.random() * 22;
+              g.fillStyle = 'hsl(' + hue + ',' + sat + '%,' + lit + '%)';
+              g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+            }
+            const t = new THREE.CanvasTexture(c);
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(150, 150);
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+            return t;
+          }
+          const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 48),
+            new THREE.MeshStandardMaterial({map: grassTexture(), roughness: 0.9}));
+          ground.rotation.x = -Math.PI / 2;
+          ground.receiveShadow = true;
+          scene.add(ground);
+
+          // ---------- KONTROLLER ----------
+          const orbit = new OrbitControls(camera, renderer.domElement);
+          orbit.maxPolarAngle = Math.PI / 2 - 0.02;
+          orbit.maxDistance = 150;
+          orbit.minDistance = 1;
+          orbit.target.set(0, 3, 2);
+          orbit.update();
+          orbit.addEventListener('change', () => wake(false));
+          const gizmo = new TransformControls(camera, renderer.domElement);
+          gizmo.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; });
+          gizmo.addEventListener('change', () => wake(true));
+          scene.add(gizmo);
+
+          // ---------- FIZIK ----------
+          const world = new CANNON.World({gravity: new CANNON.Vec3(0, -9.8, 0)});
+          world.allowSleep = true;
+          world.solver.iterations = 12;
+          const groundBody = new CANNON.Body({mass: 0, shape: new CANNON.Plane()});
+          groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+          world.addBody(groundBody);
+
+          // ---------- GUNES / ORTAM ISIGI ----------
+          const sunDir = new THREE.Vector3();
+          const sunCol = new THREE.Color();
+          const WARM = new THREE.Color(1.0, 0.5, 0.24), DAY = new THREE.Color(1.0, 0.95, 0.88);
+          const FOG_LOW = new THREE.Color(0xe0a070), FOG_DAY = new THREE.Color(0xb4c4d6);
+          const TOP_LOW = new THREE.Color(0.08, 0.13, 0.28), TOP_DAY = new THREE.Color(0.15, 0.32, 0.75);
+          const HOR_LOW = new THREE.Color(1.0, 0.45, 0.18), HOR_DAY = new THREE.Color(0.65, 0.78, 0.95);
+          const BOT_LOW = new THREE.Color(0.06, 0.05, 0.04), BOT_DAY = new THREE.Color(0.12, 0.13, 0.1);
+
+          function envify(root) {
+            root.traverse(m => {
+              if (!m.isMesh) return;
+              const list = Array.isArray(m.material) ? m.material : [m.material];
+              for (const x of list) {
+                if (x && x.isMeshStandardMaterial) {
+                  x.envMap = env ? env.texture : null;
+                  x.envMapIntensity = P.rf;
+                }
+              }
+            });
+          }
+          function refreshEnv() {
+            envify(ground);
+            items.forEach(envify);
+          }
+          function setEnv(rt) {
+            if (env) env.dispose();
+            env = rt;
+            scene.environment = rt.texture;
+            refreshEnv();
+          }
+          function regenEnv() { setEnv(pmrem.fromScene(envScene)); }
+          function envLater() {
+            clearTimeout(envTimer);
+            envTimer = setTimeout(() => {
+              if (!skyData) { regenEnv(); wake(true); }
+            }, 250);
+          }
+
+          function applySun(now) {
+            const elev = V('h');
+            sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(V('d')));
+            u.sunPosition.value.copy(sunDir);
+            u.turbidity.value = V('tb');
+            u.rayleigh.value = V('ry');
+            const t = THREE.MathUtils.smoothstep(elev, 2, 30);
+            sunCol.lerpColors(WARM, DAY, t);
+            sun.color.copy(sunCol);
+            sun.position.copy(sunDir).multiplyScalar(80);
+            sun.intensity = V('i') * (0.6 + 0.4 * t);
+            P.gl = V('gl');
+            scene.fog.color.lerpColors(FOG_LOW, FOG_DAY, t);
+            const E = envMat.uniforms;
+            E.cTop.value.lerpColors(TOP_LOW, TOP_DAY, t);
+            E.cHor.value.lerpColors(HOR_LOW, HOR_DAY, t);
+            E.cBot.value.lerpColors(BOT_LOW, BOT_DAY, t);
+            E.sunDir.value.copy(sunDir);
+            E.sunCol.value.copy(sunCol);
+            if (!skyData) {
+              if (now) regenEnv(); else envLater();
+            }
+            wake(true);
+          }
+
+          function applyView() {
+            renderer.toneMappingExposure = V('x');
+            hemi.intensity = V('am');
+            P.rf = V('rf');
+            refreshEnv();
+            ground.material.roughness = V('gw');
+            scene.backgroundIntensity = V('sb');
+            bloom.strength = V('b');
+            bloom.threshold = V('bt');
+            bloom.radius = V('br');
+            bloom.enabled = V('b') > 0;
+            P.r = V('r');
+            P.l = V('l');
+            scene.fog.density = V('f');
+            wake(true);
+          }
+
+          function applyShadow() {
+            const sh = sun.shadow, sd = V('sd'), size = 1 << V('sm');
+            sun.castShadow = V('so') > 0;
+            if (sh.mapSize.x !== size) {
+              sh.mapSize.set(size, size);
+              if (sh.map) { sh.map.dispose(); sh.map = null; }
+            }
+            sh.camera.left = -sd;
+            sh.camera.right = sd;
+            sh.camera.top = sd;
+            sh.camera.bottom = -sd;
+            sh.camera.updateProjectionMatrix();
+            sh.radius = V('sr');
+            sh.normalBias = Math.max(0.01, (2 * sd / size) * 1.5);
+            wake(true);
+          }
+
+          function applyRes() {
+            const pr = V('rs');
+            renderer.setPixelRatio(pr);
+            renderer.setSize(innerWidth, innerHeight);
+            composer.setPixelRatio(pr);
+            wake(true);
+          }
+
+          function applyAA() {
+            const n = [0, 2, 4][V('aa')];
+            const rt = composer.renderTarget2;
+            if (rt.samples !== n) {
+              rt.samples = n;
+              rt.dispose();
+            }
+            wake(true);
+          }
+
+          function applyPhys() {
+            world.gravity.set(0, -V('gr'), 0);
+            const cm = world.defaultContactMaterial;
+            cm.friction = V('fr');
+            cm.restitution = V('bn');
+            world.bodies.forEach(b => b.wakeUp());
+            wake(true);
+          }
+
+          function applyAll() {
+            applySun(true);
+            applyView();
+            applyShadow();
+            applyRes();
+            applyAA();
+            applyPhys();
+          }
+
+          // ---------- SKYBOX ----------
+          function findSun(d, flipY) {
+            const w = d.width, h = d.height, a = d.data;
+            const half = a instanceof Uint16Array;
+            const rd = half ? THREE.DataUtils.fromHalfFloat : (x => x);
+            const BS = 16, bw = Math.ceil(w / BS), bh = Math.ceil(h / BS);
+            const blocks = new Float32Array(bw * bh);
+            for (let y = 0; y < h; y += 2) {
+              for (let x = 0; x < w; x += 2) {
+                const i = (y * w + x) * 4;
+                let l = rd(a[i]) + rd(a[i + 1]) + rd(a[i + 2]);
+                if (!(l >= 0)) continue;
+                if (l > 1e6) l = 1e6;
+                blocks[Math.floor(y / BS) * bw + Math.floor(x / BS)] += l;
+              }
+            }
+            let best = 0;
+            for (let i = 1; i < blocks.length; i++) if (blocks[i] > blocks[best]) best = i;
+            const avg = blocks[best] / ((BS / 2) * (BS / 2));
+            if (avg < 8) return null;
+            const px = (best % bw) * BS + BS / 2, py = Math.floor(best / bw) * BS + BS / 2;
+            const v = flipY ? 1 - py / h : py / h;
+            const elev = (v - 0.5) * Math.PI;
+            const phi = (px / w - 0.5) * 2 * Math.PI;
+            const dx = Math.cos(elev) * Math.cos(phi), dz = Math.cos(elev) * Math.sin(phi);
+            let az = THREE.MathUtils.radToDeg(Math.atan2(dx, dz));
+            if (az < 0) az += 360;
+            return {elev: THREE.MathUtils.radToDeg(elev), az: az};
+          }
+
+          async function setSky(data, detect) {
+            let tex = null, found = null;
+            if (data) {
+              if (data.byteLength > 80e6) throw new Error('Dosya çok büyük, 2K veya 4K kullan');
+              const b = new Uint8Array(data, 0, 4);
+              const isExr = b[0] === 0x76 && b[1] === 0x2f && b[2] === 0x31 && b[3] === 0x01;
+              const isHdr = b[0] === 0x23 && b[1] === 0x3f;
+              if (isExr || isHdr) {
+                const d = isExr ? new EXRLoader().parse(data) : new RGBELoader().parse(data);
+                tex = new THREE.DataTexture(d.data, d.width, d.height,
+                  d.format !== undefined ? d.format : THREE.RGBAFormat,
+                  d.type !== undefined ? d.type : THREE.HalfFloatType);
+                tex.colorSpace = THREE.LinearSRGBColorSpace;
+                tex.minFilter = THREE.LinearFilter;
+                tex.magFilter = THREE.LinearFilter;
+                tex.generateMipmaps = false;
+                tex.flipY = !isExr;
+                tex.mapping = THREE.EquirectangularReflectionMapping;
+                tex.needsUpdate = true;
+                if (detect) found = findSun(d, tex.flipY);
+              } else {
+                const img = await createImageBitmap(new Blob([data]));
+                const c = document.createElement('canvas');
+                c.width = Math.min(img.width, 4096);
+                c.height = Math.round(c.width / 2);
+                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                tex = new THREE.CanvasTexture(c);
+                tex.mapping = THREE.EquirectangularReflectionMapping;
+                tex.colorSpace = THREE.SRGBColorSpace;
+              }
+            }
+            if (skyTex) skyTex.dispose();
+            skyTex = tex;
+            skyData = data || null;
+            sky.visible = !tex;
+            scene.background = tex;
+            if (tex) setEnv(pmrem.fromEquirectangular(tex));
+            if (found) {
+              $('h').value = Math.min(89, Math.max(1, found.elev));
+              $('d').value = Math.round(found.az);
+              showVal('h');
+              showVal('d');
+              msg('Güneş gökten bulundu: yükseklik ' + Math.round(found.elev) + '°, yön ' + Math.round(found.az) + '°');
+            }
+            applySun(true);
+          }
+
+          // ---------- NESNELER ----------
+          const GEO = {
+            box: () => new THREE.BoxGeometry(1, 1, 1),
+            sphere: () => new THREE.SphereGeometry(0.6, 48, 32),
+            cylinder: () => new THREE.CylinderGeometry(0.5, 0.5, 1.2, 48)
+          };
+          const COLORS = ['#ff4444', '#ffaa22', '#44cc66', '#4488ff', '#aa55ff', '#ffffff', '#222222'];
+          const MATS = [
+            ['Mat', {ro: 0.6, me: 0, em: 0, op: 1}],
+            ['Metal', {ro: 0.25, me: 1, em: 0, op: 1}],
+            ['Ayna', {ro: 0, me: 1, em: 0, op: 1}],
+            ['Cam', {ro: 0.03, me: 0, em: 0, op: 0.3}],
+            ['Neon', {ro: 0.5, me: 0, em: 5, op: 1}]
+          ];
+
+          function paint(o) {
+            const m = o.userData.mat, mt = o.material;
+            mt.color.set(m.c);
+            mt.emissive.set(m.c);
+            mt.roughness = m.ro;
+            mt.metalness = m.me;
+            mt.emissiveIntensity = m.em;
+            mt.opacity = m.op;
+            const tr = m.op < 1;
+            if (mt.transparent !== tr) {
+              mt.transparent = tr;
+              mt.needsUpdate = true;
+            }
+            mt.depthWrite = !tr;
+            o.castShadow = !tr;
+            wake(true);
+          }
+          function syncObj(o) {
+            const m = o.userData.mat;
+            $('co').value = m.c;
+            $('ro').value = m.ro;
+            $('me').value = m.me;
+            $('em').value = m.em;
+            $('op').value = m.op;
+            ['ro', 'me', 'em', 'op'].forEach(showVal);
+          }
+          function applyObj() {
+            if (!selected || !GEO[selected.userData.type]) {
+              msg('Renk ve materyal ayarı sadece küp, küre ve silindirde var');
+              return;
+            }
+            const m = selected.userData.mat;
+            m.c = $('co').value;
+            m.ro = V('ro');
+            m.me = V('me');
+            m.em = V('em');
+            m.op = V('op');
+            paint(selected);
+          }
+          function setMat(o, props) {
+            Object.assign(o.userData.mat, props);
+            paint(o);
+          }
+
+          function select(o) {
+            selected = o;
+            if (o) gizmo.attach(o); else gizmo.detach();
+            if (o && GEO[o.userData.type]) syncObj(o);
+            wake(false);
+          }
+
+          function blob(x, y, z, r, seed) {
+            const g = new THREE.IcosahedronGeometry(1, 2);
+            const p = g.attributes.position;
+            for (let i = 0; i < p.count; i++) {
+              const a = p.getX(i), b = p.getY(i), c = p.getZ(i);
+              const k = 1 + 0.16 * Math.sin(a * 4.1 + seed) * Math.sin(b * 3.7 + seed * 1.7) + 0.08 * Math.sin(c * 7.3 + seed);
+              p.setXYZ(i, a * k, b * k, c * k);
+            }
+            g.scale(r, r * 0.85, r);
+            g.translate(x, y, z);
+            return g;
+          }
+          function flat(g) { return g.index ? g.toNonIndexed() : g; }
+          function colored(g, hex, grad) {
+            const c = new THREE.Color(hex), p = g.attributes.position, a = new Float32Array(p.count * 3);
+            for (let i = 0; i < p.count; i++) {
+              const k = grad ? grad(p.getY(i)) : 1;
+              a[i * 3] = c.r * k;
+              a[i * 3 + 1] = c.g * k;
+              a[i * 3 + 2] = c.b * k;
+            }
+            g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+            return g;
+          }
+
+          const TREE = {geo: []};
+          function treeGeo(v) {
+            if (!TREE.mat) TREE.mat = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.9});
+            if (!TREE.geo[v]) {
+              const leaf = [0x3a6a28, 0x4d7a2f, 0x5f8a33, 0x8a7a2a][v % 4];
+              const trunk = new THREE.CylinderGeometry(0.13, 0.26, 2.8, 8);
+              trunk.translate(0, 1.4, 0);
+              const grad = y => 0.45 + 0.75 * THREE.MathUtils.clamp((y - 2.0) / 3.6, 0, 1);
+              const parts = [colored(flat(trunk), 0x4b3424)];
+              [[0, 3.6, 0, 1.45, 1], [0.85, 3.0, 0.3, 1.0, 2], [-0.85, 3.1, -0.2, 1.1, 3],
+                [0.1, 4.6, 0.1, 1.0, 4], [0.3, 3.2, -0.95, 0.9, 5]].forEach(b => {
+                parts.push(colored(blob(b[0], b[1], b[2], b[3], b[4]), leaf, grad));
+              });
+              TREE.geo[v] = mergeGeometries(parts);
+            }
+            return TREE.geo[v];
+          }
+          function makeTree(v) {
+            const g = new THREE.Group();
+            g.add(new THREE.Mesh(treeGeo(v), TREE.mat));
+            return g;
+          }
+
+          const HOUSE = {};
+          function makeHouse() {
+            if (!HOUSE.body) {
+              const part = (geo, hex, x, y, z, ry) => {
+                const g = flat(geo.clone());
+                if (ry) g.rotateY(ry);
+                g.translate(x, y, z);
+                return hex === null ? g : colored(g, hex);
+              };
+              const shape = new THREE.Shape();
+              shape.moveTo(-2.5, 0);
+              shape.lineTo(2.5, 0);
+              shape.lineTo(0, 1.8);
+              shape.closePath();
+              const roof = new THREE.ExtrudeGeometry(shape, {depth: 5.6, bevelEnabled: false});
+              const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+              HOUSE.body = mergeGeometries([
+                part(box(4, 3, 5), 0xd9cbb0, 0, 1.5, 0),
+                part(roof, 0x8a3b2c, 0, 3, -2.8),
+                part(box(0.9, 1.9, 0.12), 0x4a2f1c, 0, 0.95, 2.5),
+                part(box(0.5, 1.4, 0.5), 0xd9cbb0, 1.3, 4.1, -1.2)
+              ]);
+              HOUSE.win = mergeGeometries([
+                part(box(0.9, 0.9, 0.12), null, -1.3, 1.8, 2.5),
+                part(box(0.9, 0.9, 0.12), null, 1.3, 1.8, 2.5),
+                part(box(0.9, 0.9, 0.12), null, -2, 1.8, 0, Math.PI / 2),
+                part(box(0.9, 0.9, 0.12), null, 2, 1.8, 0, Math.PI / 2)
+              ]);
+              HOUSE.mat = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.9});
+              HOUSE.winMat = new THREE.MeshStandardMaterial({color: 0x222222, emissive: 0xffb45a, emissiveIntensi
