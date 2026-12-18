@@ -1,5 +1,5 @@
 
-name: DELETE EVERYTHING
+name: FORCE DELETE ALL FILES
 
 on:
   workflow_dispatch:
@@ -8,26 +8,27 @@ permissions:
   contents: write
 
 jobs:
-  delete:
+  delete-everything:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Entire Repository
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          ref: ${{ github.ref_name }}
 
-      - name: Delete All Files
+      - name: Remove All Files And Folders
         shell: bash
         run: |
-          shopt -s dotglob
-          for item in *; do
-            if [ "$item" != ".git" ]; then
-              rm -rf -- "$item"
-            fi
-          done
+          find . -mindepth 1 -maxdepth 1 \
+            ! -name ".git" \
+            -exec rm -rf -- {} +
 
-      - name: Commit Deletion
+          echo "Repository contents deleted."
+
+      - name: Commit And Push Deletion
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -35,10 +36,11 @@ jobs:
           git add -A
 
           if git diff --cached --quiet; then
-            echo "Silinecek dosya bulunamadı."
+            echo "Repository is already empty."
             exit 0
           fi
 
-          git commit -m "Delete all repository contents"
+          git commit -m "Remove all repository files"
+
           git push origin HEAD:${GITHUB_REF_NAME}
           
