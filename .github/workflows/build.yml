@@ -1,5 +1,5 @@
 
-name: CRASH LAB 3D C++ APK
+name: CRASH LAB 3D APK
 
 on:
   workflow_dispatch:
@@ -12,32 +12,30 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - uses: actions/checkout@v5
+      - name: Get source
+        uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v5
+      - name: Java
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
+      - name: Android SDK
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: '8.9'
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v5
 
       - name: Create Android project
+        shell: bash
         run: |
           mkdir -p app/src/main/java/com/crashlab/app
-          mkdir -p app/src/main/cpp
+          mkdir -p app/src/main/assets
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -54,7 +52,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "CrashLab"
+          rootProject.name = "CrashLab3D"
           include ':app'
           EOF
 
@@ -72,34 +70,25 @@ jobs:
           android {
               namespace 'com.crashlab.app'
               compileSdk 35
-              ndkVersion '27.2.12479018'
 
               defaultConfig {
                   applicationId 'com.crashlab.app'
                   minSdk 23
                   targetSdk 35
-
-                  externalNativeBuild {
-                      cmake {
-                          cppFlags '-std=c++17'
-                      }
-                  }
-              }
-
-              externalNativeBuild {
-                  cmake {
-                      path 'src/main/cpp/CMakeLists.txt'
-                      version '3.22.1'
-                  }
+                  versionCode 1
+                  versionName '1.0'
               }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
               <application
-                  android:theme="@android:style/Theme.Material.NoActionBar"
-                  android:label="CRASH LAB 3D">
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:label="CRASH LAB 3D"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true">
                   <activity
                       android:name=".MainActivity"
                       android:screenOrientation="landscape"
@@ -118,274 +107,388 @@ jobs:
 
           import android.app.Activity;
           import android.os.Bundle;
-          import android.opengl.GLSurfaceView;
-          import android.view.MotionEvent;
-          import android.widget.FrameLayout;
-          import android.widget.TextView;
-          import android.graphics.Color;
-          import android.view.Gravity;
-
-          import javax.microedition.khronos.opengles.GL10;
-          import javax.microedition.khronos.egl.EGLConfig;
+          import android.webkit.WebView;
+          import android.webkit.WebSettings;
+          import android.webkit.WebChromeClient;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebViewClient;
+          import android.content.Intent;
+          import android.net.Uri;
 
           public class MainActivity extends Activity {
-              GLSurfaceView view;
-              Renderer renderer;
+              WebView web;
+              ValueCallback<Uri[]> upload;
 
               @Override
               public void onCreate(Bundle b) {
                   super.onCreate(b);
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      5894 | 1024 | 512 | 4096
+                  );
 
-                  FrameLayout layout = new FrameLayout(this);
-                  view = new GLSurfaceView(this);
-                  view.setEGLContextClientVersion(2);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setAllowContentAccess(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
 
-                  renderer = new Renderer();
-                  view.setRenderer(renderer);
-                  view.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
-                  layout.addView(view);
-
-                  TextView title = new TextView(this);
-                  title.setText("CRASH LAB 3D  |  DOKUN: HASAR");
-                  title.setTextColor(Color.WHITE);
-                  title.setTextSize(16);
-                  title.setPadding(18,12,18,12);
-                  title.setBackgroundColor(0xAA101820);
-
-                  FrameLayout.LayoutParams p =
-                      new FrameLayout.LayoutParams(
-                          -2, -2,
-                          Gravity.TOP | Gravity.CENTER_HORIZONTAL
-                      );
-                  layout.addView(title,p);
-
-                  view.setOnTouchListener((v,e) -> {
-                      if(e.getAction() == MotionEvent.ACTION_DOWN) {
-                          renderer.touch(
-                              e.getX()/v.getWidth(),
-                              e.getY()/v.getHeight()
-                          );
+                  web.setWebViewClient(new WebViewClient());
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public boolean onShowFileChooser(
+                          WebView v,
+                          ValueCallback<Uri[]> callback,
+                          FileChooserParams params
+                      ) {
+                          if (upload != null) upload.onReceiveValue(null);
+                          upload = callback;
+                          Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                          i.addCategory(Intent.CATEGORY_OPENABLE);
+                          i.setType("*/*");
+                          i.putExtra(Intent.EXTRA_MIME_TYPES,
+                              new String[]{"model/gltf-binary",
+                                           "model/gltf+json",
+                                           "application/octet-stream"});
+                          startActivityForResult(i, 10);
+                          return true;
                       }
-                      return true;
                   });
 
-                  setContentView(layout);
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
               }
 
               @Override
-              protected void onPause() {
-                  super.onPause();
-                  view.onPause();
+              protected void onActivityResult(int request, int result, Intent data) {
+                  super.onActivityResult(request, result, data);
+                  if (request == 10 && upload != null) {
+                      Uri[] files = null;
+                      if (result == RESULT_OK && data != null && data.getData() != null)
+                          files = new Uri[]{data.getData()};
+                      upload.onReceiveValue(files);
+                      upload = null;
+                  }
               }
 
               @Override
-              protected void onResume() {
-                  super.onResume();
-                  view.onResume();
-              }
-
-              static class Renderer implements GLSurfaceView.Renderer {
-                  static {
-                      System.loadLibrary("crashlab");
-                  }
-
-                  native void init();
-                  native void resize(int w,int h);
-                  native void draw();
-                  native void impact(float x,float y);
-
-                  float x,y;
-                  boolean pending=false;
-
-                  void touch(float a,float b) {
-                      x=a;
-                      y=b;
-                      pending=true;
-                  }
-
-                  @Override
-                  public void onSurfaceCreated(GL10 gl,EGLConfig config) {
-                      init();
-                  }
-
-                  @Override
-                  public void onSurfaceChanged(GL10 gl,int w,int h) {
-                      resize(w,h);
-                  }
-
-                  @Override
-                  public void onDrawFrame(GL10 gl) {
-                      if(pending) {
-                          impact(x,y);
-                          pending=false;
-                      }
-                      draw();
-                  }
+              public void onBackPressed() {
+                  if (web != null && web.canGoBack()) web.goBack();
+                  else super.onBackPressed();
               }
           }
           EOF
 
-          cat > app/src/main/cpp/CMakeLists.txt <<'EOF'
-          cmake_minimum_required(VERSION 3.22.1)
-          project(crashlab)
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="tr">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <title>CRASH LAB 3D</title>
+          <style>
+          *{box-sizing:border-box}
+          body{margin:0;background:#080d16;color:white;font-family:Arial;overflow:hidden}
+          #view{position:fixed;inset:0}
+          canvas{display:block}
+          .top{position:fixed;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+          .logo{font-weight:900;letter-spacing:2px;color:#ff583d;font-size:19px;text-shadow:0 2px 10px #000}
+          .panel{position:fixed;background:#111b2be8;border:1px solid #34465d;border-radius:12px;padding:10px;backdrop-filter:blur(10px)}
+          #left{left:10px;top:55px;width:150px}
+          #right{right:10px;top:55px;width:150px}
+          button{width:100%;padding:11px 5px;margin:4px 0;border:1px solid #425873;border-radius:8px;background:#1b2a40;color:white;font-weight:bold}
+          button:active{background:#ff583d}
+          .red{background:#a92e27;border-color:#ff6655}
+          .small{font-size:10px;color:#a9bad0}
+          #status{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#101b2ddd;padding:9px 15px;border-radius:20px;font-size:12px;white-space:nowrap}
+          #drive{position:fixed;bottom:55px;right:18px;width:110px;height:110px;border-radius:50%;background:#263c58cc;border:2px solid #8ba4c4;touch-action:none}
+          #drive:after{content:"GAZ";position:absolute;inset:0;display:grid;place-items:center}
+          #crash{position:fixed;bottom:55px;left:18px;width:100px;height:65px;background:#a52c25}
+          #file{display:none}
+          </style>
+          </head>
+          <body>
+          <div id="view"></div>
+          <div class="top"><div class="logo">CRASH LAB 3D</div><div class="small">3D PHYSICS LAB</div></div>
 
-          add_library(crashlab SHARED native-lib.cpp)
+          <div class="panel" id="left">
+            <div><b>MODEL</b></div>
+            <button onclick="document.getElementById('file').click()">GLB / GLTF YÜKLE</button>
+            <input id="file" type="file" accept=".glb,.gltf" />
+            <button onclick="resetCar()">ARACI SIFIRLA</button>
+            <button onclick="toggleWire()">TEL KAFES</button>
+          </div>
 
-          find_library(GLES_LIB GLESv2)
-          find_library(LOG_LIB log)
+          <div class="panel" id="right">
+            <b>ÇARPIŞMA LAB.</b>
+            <button class="red" onclick="crashTest()">ÇARPIŞMA TESTİ</button>
+            <button onclick="toggleBarrier()">DUVARI GÖSTER/GİZLE</button>
+            <button onclick="cameraHome()">KAMERAYI SIFIRLA</button>
+            <div class="small" id="damage">Hasar: %0</div>
+          </div>
 
-          target_link_libraries(crashlab ${GLES_LIB} ${LOG_LIB})
-          EOF
+          <button id="crash" onclick="crashTest()">ÇARPIŞ</button>
+          <div id="drive"></div>
+          <div id="status">3D simülasyon hazırlanıyor...</div>
 
-          cat > app/src/main/cpp/native-lib.cpp <<'EOF'
-          #include <jni.h>
-          #include <GLES2/gl2.h>
-          #include <cmath>
+          <script type="importmap">
+          {
+            "imports": {
+              "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+              "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+            }
+          }
+          </script>
 
-          GLuint program;
-          GLint colorLoc,scaleLoc,offsetLoc,impactLoc,damageLoc;
-          float hitX=0.0f, hitY=0.0f;
-          bool damaged=false;
+          <script type="module">
+          import * as THREE from 'three';
+          import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+          import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
-          const char* vertexShader =
-          "attribute vec3 aPos;"
-          "uniform vec3 uScale,uOffset;"
-          "uniform vec2 uImpact;"
-          "uniform float uDamage;"
-          "void main(){"
-          "vec3 p=aPos*uScale+uOffset;"
-          "float d=distance(p.xy,uImpact);"
-          "p.z-=uDamage*0.32*exp(-d*d*90.0);"
-          "gl_Position=vec4(p,1.0);"
-          "}";
+          const status=document.getElementById('status');
+          const scene=new THREE.Scene();
+          scene.background=new THREE.Color(0x8799aa);
+          scene.fog=new THREE.Fog(0x8799aa,35,100);
 
-          const char* fragmentShader =
-          "precision mediump float;"
-          "uniform vec4 uColor;"
-          "void main(){gl_FragColor=uColor;}";
+          const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);
+          camera.position.set(7,5,9);
 
-          GLuint compileShader(GLenum type,const char* source) {
-              GLuint s=glCreateShader(type);
-              glShaderSource(s,1,&source,nullptr);
-              glCompileShader(s);
-              return s;
+          const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+          renderer.setSize(innerWidth,innerHeight);
+          renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+          renderer.shadowMap.enabled=true;
+          renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+          renderer.toneMapping=THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure=1.1;
+          document.getElementById('view').appendChild(renderer.domElement);
+
+          const controls=new OrbitControls(camera,renderer.domElement);
+          controls.enableDamping=true;
+          controls.target.set(0,1,0);
+          controls.maxPolarAngle=Math.PI*.48;
+
+          scene.add(new THREE.HemisphereLight(0xffffff,0x38445a,2));
+          const sun=new THREE.DirectionalLight(0xffffff,3.5);
+          sun.position.set(-6,12,8);
+          sun.castShadow=true;
+          sun.shadow.mapSize.set(2048,2048);
+          scene.add(sun);
+
+          const ground=new THREE.Mesh(
+            new THREE.PlaneGeometry(200,200),
+            new THREE.MeshStandardMaterial({color:0x303943,roughness:.88})
+          );
+          ground.rotation.x=-Math.PI/2;
+          ground.receiveShadow=true;
+          scene.add(ground);
+
+          const grid=new THREE.GridHelper(100,100,0x667788,0x465361);
+          grid.position.y=.015;
+          scene.add(grid);
+
+          const wall=new THREE.Mesh(
+            new THREE.BoxGeometry(.5,5,12),
+            new THREE.MeshStandardMaterial({color:0x9a3430,roughness:.7})
+          );
+          wall.position.set(-5,2.5,0);
+          wall.castShadow=true;
+          wall.receiveShadow=true;
+          scene.add(wall);
+
+          let car=new THREE.Group();
+          scene.add(car);
+          let imported=false;
+          let speed=0, damage=0, wire=false;
+          const original=[];
+          const wheels=[];
+
+          function mat(color,metal=0,rough=.4){
+            return new THREE.MeshStandardMaterial({color,metalness:metal,roughness:rough});
           }
 
-          GLuint createProgram() {
-              GLuint vs=compileShader(GL_VERTEX_SHADER,vertexShader);
-              GLuint fs=compileShader(GL_FRAGMENT_SHADER,fragmentShader);
-              GLuint p=glCreateProgram();
-
-              glAttachShader(p,vs);
-              glAttachShader(p,fs);
-              glBindAttribLocation(p,0,"aPos");
-              glLinkProgram(p);
-
-              glDeleteShader(vs);
-              glDeleteShader(fs);
-              return p;
+          function box(parent,w,h,d,x,y,z,material){
+            const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+            m.position.set(x,y,z);
+            m.castShadow=true;
+            m.receiveShadow=true;
+            parent.add(m);
+            return m;
           }
 
-          void drawBox(
-              float x,float y,float z,
-              float sx,float sy,float sz,
-              float r,float g,float b,float d
-          ) {
-              const GLfloat vertices[] = {
-                  -1,-1,1, 1,-1,1, 1,1,1,
-                  -1,-1,1, 1,1,1, -1,1,1,
-                  1,-1,-1, -1,-1,-1, -1,1,-1,
-                  1,-1,-1, -1,1,-1, 1,1,-1,
-                  -1,-1,-1, -1,-1,1, -1,1,1,
-                  -1,-1,-1, -1,1,1, -1,1,-1,
-                  1,-1,1, 1,-1,-1, 1,1,-1,
-                  1,-1,1, 1,1,-1, 1,1,1,
-                  -1,1,1, 1,1,1, 1,1,-1,
-                  -1,1,1, 1,1,-1, -1,1,-1,
-                  -1,-1,-1, 1,-1,-1, 1,-1,1,
-                  -1,-1,-1, 1,-1,1, -1,-1,1
-              };
+          function makeCar(){
+            car.clear();
+            wheels.length=0;
+            const body=mat(0xc91f25,.75,.24);
+            const glass=mat(0x142b3d,.65,.12);
+            const rubber=mat(0x101216,0,.85);
+            const metal=mat(0x9aa5ae,.85,.2);
 
-              glUniform3f(scaleLoc,sx,sy,sz);
-              glUniform3f(offsetLoc,x,y,z);
-              glUniform4f(colorLoc,r,g,b,1.0f);
-              glUniform1f(damageLoc,d);
+            box(car,4,.65,1.8,0,.85,0,body);
+            box(car,2.1,.85,1.55,.15,1.55,0,body);
+            box(car,1.95,.68,1.48,.15,1.58,0,glass);
 
-              glVertexAttribPointer(
-                  0,3,GL_FLOAT,GL_FALSE,0,vertices
-              );
-              glEnableVertexAttribArray(0);
-              glDrawArrays(GL_TRIANGLES,0,36);
+            for(const x of [-1.35,1.35]){
+              for(const z of [-.96,.96]){
+                const wheel=new THREE.Mesh(
+                  new THREE.CylinderGeometry(.43,.43,.28,32),
+                  rubber
+                );
+                wheel.rotation.x=Math.PI/2;
+                wheel.position.set(x,.48,z);
+                wheel.castShadow=true;
+                car.add(wheel);
+                wheels.push(wheel);
+                const hub=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.29,24),metal);
+                hub.rotation.x=Math.PI/2;
+                hub.position.copy(wheel.position);
+                car.add(hub);
+              }
+            }
+
+            for(const z of [-.55,.55]){
+              box(car,.12,.2,.18,2.02,.9,z,mat(0xfff0c0,.1,.2));
+              box(car,.12,.2,.18,-2.02,.9,z,mat(0xff2115,.1,.2));
+            }
+
+            car.position.set(2,0,0);
+            car.traverse(o=>{
+              if(o.isMesh && o.geometry.attributes.position){
+                o.geometry=o.geometry.clone();
+                original.push({mesh:o,positions:o.geometry.attributes.position.array.slice()});
+              }
+            });
+            imported=false;
+          }
+          makeCar();
+
+          function setStatus(t){status.textContent=t}
+
+          window.resetCar=()=>{
+            car.position.set(2,0,0);
+            car.rotation.set(0,0,0);
+            speed=0;damage=0;
+            original.forEach(item=>{
+              item.mesh.geometry.attributes.position.array.set(item.positions);
+              item.mesh.geometry.attributes.position.needsUpdate=true;
+              item.mesh.geometry.computeVertexNormals();
+            });
+            document.getElementById('damage').textContent='Hasar: %0';
+            setStatus('Araç sıfırlandı');
+          };
+
+          window.cameraHome=()=>{
+            camera.position.set(7,5,9);
+            controls.target.set(0,1,0);
+            controls.update();
+          };
+
+          window.toggleWire=()=>{
+            wire=!wire;
+            car.traverse(o=>{if(o.isMesh)o.material.wireframe=wire});
+          };
+
+          window.toggleBarrier=()=>{wall.visible=!wall.visible};
+
+          function deform(){
+            let amount=Math.min(1,damage/100);
+            original.forEach(item=>{
+              const p=item.mesh.geometry.attributes.position;
+              const a=p.array, base=item.positions;
+              for(let i=0;i<a.length;i+=3){
+                const x=base[i], y=base[i+1], z=base[i+2];
+                const front=Math.max(0,Math.min(1,(x+2)/1.1));
+                const local=Math.max(0,1-Math.sqrt((y-.8)**2+z*z));
+                a[i]=x-front*local*amount*.75;
+                a[i+1]=y-front*local*amount*.12;
+              }
+              p.needsUpdate=true;
+              item.mesh.geometry.computeVertexNormals();
+            });
+            document.getElementById('damage').textContent='Hasar: %'+Math.round(damage);
           }
 
-          extern "C"
-          JNIEXPORT void JNICALL
-          Java_com_crashlab_app_MainActivity_00024Renderer_init(
-              JNIEnv*,jobject
-          ) {
-              program=createProgram();
-              glEnable(GL_DEPTH_TEST);
-              glClearColor(0.035f,0.055f,0.08f,1.0f);
+          window.crashTest=()=>{
+            if(speed<.2)speed=0.9;
+            setStatus('ÇARPIŞMA SİMÜLASYONU!');
+            let start=performance.now();
+            function impact(){
+              let t=(performance.now()-start)/1000;
+              if(t<1.1){
+                car.position.x-=.085;
+                requestAnimationFrame(impact);
+              }else{
+                damage=Math.min(100,damage+35);
+                deform();
+                speed=0;
+                car.rotation.z=.035;
+                setStatus('Çarpışma tamamlandı • Hasar: '+Math.round(damage)+'%');
+              }
+            }
+            impact();
+          };
+
+          document.getElementById('file').addEventListener('change',e=>{
+            const file=e.target.files[0];
+            if(!file)return;
+            const url=URL.createObjectURL(file);
+            new GLTFLoader().load(url,gltf=>{
+              scene.remove(car);
+              car=gltf.scene;
+              car.scale.setScalar(1);
+              car.position.set(2,0,0);
+              scene.add(car);
+              original.length=0;
+              car.traverse(o=>{
+                if(o.isMesh){
+                  o.castShadow=true;
+                  o.receiveShadow=true;
+                  o.geometry=o.geometry.clone();
+                  original.push({mesh:o,positions:o.geometry.attributes.position.array.slice()});
+                }
+              });
+              imported=true;
+              setStatus('3D model yüklendi: '+file.name);
+              URL.revokeObjectURL(url);
+            },undefined,err=>{
+              setStatus('Model yüklenemedi. GLB dosyasını kontrol et.');
+              console.error(err);
+            });
+          });
+
+          const drive=document.getElementById('drive');
+          let pressing=false;
+          drive.addEventListener('pointerdown',e=>{pressing=true;drive.setPointerCapture(e.pointerId)});
+          drive.addEventListener('pointerup',()=>pressing=false);
+          drive.addEventListener('pointercancel',()=>pressing=false);
+
+          let last=performance.now();
+          function animate(now){
+            requestAnimationFrame(animate);
+            const dt=Math.min((now-last)/1000,.04);
+            last=now;
+            if(pressing){
+              speed=Math.min(speed+dt*2,3);
+              car.position.x-=speed*dt;
+              wheels.forEach(w=>w.rotation.z-=speed*dt*2);
+            }else{
+              speed=Math.max(0,speed-dt*.7);
+            }
+            controls.update();
+            renderer.render(scene,camera);
           }
+          requestAnimationFrame(animate);
 
-          extern "C"
-          JNIEXPORT void JNICALL
-          Java_com_crashlab_app_MainActivity_00024Renderer_resize(
-              JNIEnv*,jobject,jint w,jint h
-          ) {
-              glViewport(0,0,w,h);
-          }
+          addEventListener('resize',()=>{
+            camera.aspect=innerWidth/innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(innerWidth,innerHeight);
+          });
 
-          extern "C"
-          JNIEXPORT void JNICALL
-          Java_com_crashlab_app_MainActivity_00024Renderer_impact(
-              JNIEnv*,jobject,jfloat x,jfloat y
-          ) {
-              hitX=(x-0.5f)*1.2f;
-              hitY=(0.5f-y)*0.5f;
-              damaged=true;
-          }
-
-          extern "C"
-          JNIEXPORT void JNICALL
-          Java_com_crashlab_app_MainActivity_00024Renderer_draw(
-              JNIEnv*,jobject
-          ) {
-              glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-              glUseProgram(program);
-
-              colorLoc=glGetUniformLocation(program,"uColor");
-              scaleLoc=glGetUniformLocation(program,"uScale");
-              offsetLoc=glGetUniformLocation(program,"uOffset");
-              impactLoc=glGetUniformLocation(program,"uImpact");
-              damageLoc=glGetUniformLocation(program,"uDamage");
-
-              glUniform2f(impactLoc,hitX,hitY);
-
-              drawBox(0,-0.12f,0,
-                  0.58f,0.19f,0.22f,
-                  0.08f,0.48f,0.95f,damaged?1.0f:0.0f);
-
-              drawBox(0,0.16f,0,
-                  0.31f,0.16f,0.18f,
-                  0.12f,0.75f,0.95f,0.0f);
-
-              drawBox(-0.38f,-0.34f,0.20f,
-                  0.13f,0.13f,0.06f,
-                  0.025f,0.025f,0.03f,0.0f);
-
-              drawBox(0.38f,-0.34f,0.20f,
-                  0.13f,0.13f,0.06f,
-                  0.025f,0.025f,0.03f,0.0f);
-
-              drawBox(-0.38f,-0.34f,-0.20f,
-                  0.13f,0.13f,0.06f,
-                  0.025f,0.025f,0.03f,0.0f);
-
-              drawBox(0.38f,-0.34f,-0.20f,
-                  0.13f,0.13f,0.06f,
-                  0.025f,0.025f,0.03f,0.0f);
-          }
+          setStatus('Hazır • Ekranı sürükleyerek kamerayı döndür');
+          </script>
+          </body>
+          </html>
           EOF
 
       - name: Build APK
@@ -399,7 +502,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CRASH-LAB-3D-CPP-APK
+          name: CRASH-LAB-3D-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
           
