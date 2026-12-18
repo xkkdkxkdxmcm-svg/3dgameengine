@@ -12,30 +12,30 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Get source
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
-      - name: Java
-        uses: actions/setup-java@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
+      - name: Install Android SDK
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Gradle
-        uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v5
 
-      - name: Create Android project
+      - name: Create project
         shell: bash
         run: |
-          mkdir -p app/src/main/java/com/crashlab/app
-          mkdir -p app/src/main/assets
+          mkdir -p app/src/main/java/com/crashlab/app app/src/main/assets
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -66,28 +66,24 @@ jobs:
           plugins {
               id 'com.android.application'
           }
-
           android {
               namespace 'com.crashlab.app'
               compileSdk 35
-
               defaultConfig {
                   applicationId 'com.crashlab.app'
                   minSdk 23
                   targetSdk 35
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
               <application
                   android:theme="@android:style/Theme.Material.Light.NoActionBar"
                   android:label="CRASH LAB 3D"
-                  android:usesCleartextTraffic="true"
                   android:hardwareAccelerated="true">
                   <activity
                       android:name=".MainActivity"
@@ -107,17 +103,13 @@ jobs:
 
           import android.app.Activity;
           import android.os.Bundle;
-          import android.webkit.WebView;
-          import android.webkit.WebSettings;
-          import android.webkit.WebChromeClient;
-          import android.webkit.ValueCallback;
-          import android.webkit.WebViewClient;
+          import android.webkit.*;
           import android.content.Intent;
           import android.net.Uri;
 
           public class MainActivity extends Activity {
               WebView web;
-              ValueCallback<Uri[]> upload;
+              ValueCallback<Uri[]> callback;
 
               @Override
               public void onCreate(Bundle b) {
@@ -125,57 +117,41 @@ jobs:
                   getWindow().getDecorView().setSystemUiVisibility(
                       5894 | 1024 | 512 | 4096
                   );
-
                   web = new WebView(this);
                   WebSettings s = web.getSettings();
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
                   s.setAllowFileAccess(true);
                   s.setAllowContentAccess(true);
-                  s.setMediaPlaybackRequiresUserGesture(false);
 
-                  web.setWebViewClient(new WebViewClient());
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public boolean onShowFileChooser(
-                          WebView v,
-                          ValueCallback<Uri[]> callback,
-                          FileChooserParams params
-                      ) {
-                          if (upload != null) upload.onReceiveValue(null);
-                          upload = callback;
+                          WebView v, ValueCallback<Uri[]> c,
+                          FileChooserParams p) {
+                          callback = c;
                           Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                           i.addCategory(Intent.CATEGORY_OPENABLE);
                           i.setType("*/*");
                           i.putExtra(Intent.EXTRA_MIME_TYPES,
-                              new String[]{"model/gltf-binary",
-                                           "model/gltf+json",
-                                           "application/octet-stream"});
+                              new String[]{"model/gltf-binary","model/gltf+json","application/octet-stream"});
                           startActivityForResult(i, 10);
                           return true;
                       }
                   });
-
                   setContentView(web);
                   web.loadUrl("file:///android_asset/index.html");
               }
 
               @Override
-              protected void onActivityResult(int request, int result, Intent data) {
-                  super.onActivityResult(request, result, data);
-                  if (request == 10 && upload != null) {
-                      Uri[] files = null;
-                      if (result == RESULT_OK && data != null && data.getData() != null)
-                          files = new Uri[]{data.getData()};
-                      upload.onReceiveValue(files);
-                      upload = null;
+              protected void onActivityResult(int r, int c, Intent d) {
+                  super.onActivityResult(r,c,d);
+                  if(r==10 && callback!=null) {
+                      Uri[] result = c==RESULT_OK && d!=null
+                          ? new Uri[]{d.getData()} : null;
+                      callback.onReceiveValue(result);
+                      callback=null;
                   }
-              }
-
-              @Override
-              public void onBackPressed() {
-                  if (web != null && web.canGoBack()) web.goBack();
-                  else super.onBackPressed();
               }
           }
           EOF
@@ -186,59 +162,48 @@ jobs:
           <head>
           <meta charset="UTF-8">
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-          <title>CRASH LAB 3D</title>
           <style>
           *{box-sizing:border-box}
-          body{margin:0;background:#080d16;color:white;font-family:Arial;overflow:hidden}
+          body{margin:0;overflow:hidden;background:#111827;color:white;font-family:Arial}
           #view{position:fixed;inset:0}
-          canvas{display:block}
-          .top{position:fixed;top:10px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
-          .logo{font-weight:900;letter-spacing:2px;color:#ff583d;font-size:19px;text-shadow:0 2px 10px #000}
-          .panel{position:fixed;background:#111b2be8;border:1px solid #34465d;border-radius:12px;padding:10px;backdrop-filter:blur(10px)}
-          #left{left:10px;top:55px;width:150px}
-          #right{right:10px;top:55px;width:150px}
-          button{width:100%;padding:11px 5px;margin:4px 0;border:1px solid #425873;border-radius:8px;background:#1b2a40;color:white;font-weight:bold}
-          button:active{background:#ff583d}
-          .red{background:#a92e27;border-color:#ff6655}
-          .small{font-size:10px;color:#a9bad0}
-          #status{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#101b2ddd;padding:9px 15px;border-radius:20px;font-size:12px;white-space:nowrap}
-          #drive{position:fixed;bottom:55px;right:18px;width:110px;height:110px;border-radius:50%;background:#263c58cc;border:2px solid #8ba4c4;touch-action:none}
-          #drive:after{content:"GAZ";position:absolute;inset:0;display:grid;place-items:center}
-          #crash{position:fixed;bottom:55px;left:18px;width:100px;height:65px;background:#a52c25}
+          .top{position:fixed;top:12px;left:12px;font-weight:900;color:#ff593e;font-size:20px;letter-spacing:2px}
+          .panel{position:fixed;top:55px;background:#101b2beF;border:1px solid #455a72;border-radius:12px;padding:9px;width:155px}
+          #left{left:10px}#right{right:10px}
+          button{width:100%;padding:11px 4px;margin:4px 0;background:#20344d;color:white;border:1px solid #526b87;border-radius:8px;font-weight:bold}
+          button:active{background:#b6382b}
+          .red{background:#a92e27}
+          #status{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#101b2bee;padding:10px 14px;border-radius:20px;font-size:12px;white-space:nowrap}
+          #gas{position:fixed;bottom:55px;right:18px;width:100px;height:100px;border-radius:50%;background:#294664dd;border:2px solid white;color:white;font-weight:bold;touch-action:none}
           #file{display:none}
           </style>
           </head>
           <body>
           <div id="view"></div>
-          <div class="top"><div class="logo">CRASH LAB 3D</div><div class="small">3D PHYSICS LAB</div></div>
+          <div class="top">CRASH LAB 3D</div>
 
           <div class="panel" id="left">
-            <div><b>MODEL</b></div>
-            <button onclick="document.getElementById('file').click()">GLB / GLTF YÜKLE</button>
-            <input id="file" type="file" accept=".glb,.gltf" />
-            <button onclick="resetCar()">ARACI SIFIRLA</button>
-            <button onclick="toggleWire()">TEL KAFES</button>
+          <b>MODEL</b>
+          <button onclick="document.getElementById('file').click()">GLB MODEL YÜKLE</button>
+          <input id="file" type="file" accept=".glb,.gltf">
+          <button onclick="resetCar()">ARACI SIFIRLA</button>
           </div>
 
           <div class="panel" id="right">
-            <b>ÇARPIŞMA LAB.</b>
-            <button class="red" onclick="crashTest()">ÇARPIŞMA TESTİ</button>
-            <button onclick="toggleBarrier()">DUVARI GÖSTER/GİZLE</button>
-            <button onclick="cameraHome()">KAMERAYI SIFIRLA</button>
-            <div class="small" id="damage">Hasar: %0</div>
+          <b>ÇARPIŞMA</b>
+          <button class="red" onclick="crashTest()">ÇARPIŞMA TESTİ</button>
+          <button onclick="toggleWall()">DUVARI AÇ/KAPAT</button>
+          <button onclick="homeCamera()">KAMERA SIFIRLA</button>
+          <div id="damage">Hasar: %0</div>
           </div>
 
-          <button id="crash" onclick="crashTest()">ÇARPIŞ</button>
-          <div id="drive"></div>
-          <div id="status">3D simülasyon hazırlanıyor...</div>
+          <button id="gas">GAZ</button>
+          <div id="status">3D motor hazırlanıyor...</div>
 
           <script type="importmap">
-          {
-            "imports": {
-              "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-              "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
-            }
-          }
+          {"imports":{
+          "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+          }}
           </script>
 
           <script type="module">
@@ -246,7 +211,6 @@ jobs:
           import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
           import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
-          const status=document.getElementById('status');
           const scene=new THREE.Scene();
           scene.background=new THREE.Color(0x8799aa);
           scene.fog=new THREE.Fog(0x8799aa,35,100);
@@ -254,13 +218,12 @@ jobs:
           const camera=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,300);
           camera.position.set(7,5,9);
 
-          const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+          const renderer=new THREE.WebGLRenderer({antialias:true});
           renderer.setSize(innerWidth,innerHeight);
           renderer.setPixelRatio(Math.min(devicePixelRatio,2));
           renderer.shadowMap.enabled=true;
           renderer.shadowMap.type=THREE.PCFSoftShadowMap;
           renderer.toneMapping=THREE.ACESFilmicToneMapping;
-          renderer.toneMappingExposure=1.1;
           document.getElementById('view').appendChild(renderer.domElement);
 
           const controls=new OrbitControls(camera,renderer.domElement);
@@ -268,28 +231,25 @@ jobs:
           controls.target.set(0,1,0);
           controls.maxPolarAngle=Math.PI*.48;
 
-          scene.add(new THREE.HemisphereLight(0xffffff,0x38445a,2));
-          const sun=new THREE.DirectionalLight(0xffffff,3.5);
+          scene.add(new THREE.HemisphereLight(0xffffff,0x35445a,2));
+          const sun=new THREE.DirectionalLight(0xffffff,3);
           sun.position.set(-6,12,8);
           sun.castShadow=true;
           sun.shadow.mapSize.set(2048,2048);
           scene.add(sun);
 
-          const ground=new THREE.Mesh(
+          const floor=new THREE.Mesh(
             new THREE.PlaneGeometry(200,200),
-            new THREE.MeshStandardMaterial({color:0x303943,roughness:.88})
+            new THREE.MeshStandardMaterial({color:0x343b43,roughness:.9})
           );
-          ground.rotation.x=-Math.PI/2;
-          ground.receiveShadow=true;
-          scene.add(ground);
-
-          const grid=new THREE.GridHelper(100,100,0x667788,0x465361);
-          grid.position.y=.015;
-          scene.add(grid);
+          floor.rotation.x=-Math.PI/2;
+          floor.receiveShadow=true;
+          scene.add(floor);
+          scene.add(new THREE.GridHelper(100,100,0x718090,0x465361));
 
           const wall=new THREE.Mesh(
             new THREE.BoxGeometry(.5,5,12),
-            new THREE.MeshStandardMaterial({color:0x9a3430,roughness:.7})
+            new THREE.MeshStandardMaterial({color:0xa52e27,roughness:.65})
           );
           wall.position.set(-5,2.5,0);
           wall.castShadow=true;
@@ -298,134 +258,167 @@ jobs:
 
           let car=new THREE.Group();
           scene.add(car);
-          let imported=false;
-          let speed=0, damage=0, wire=false;
-          const original=[];
-          const wheels=[];
+          let wheels=[];
+          let originals=[];
+          let damage=0;
+          let speed=0;
+          let gas=false;
+          let crashed=false;
+          let wallEnabled=true;
+          let carBounds=new THREE.Box3();
 
-          function mat(color,metal=0,rough=.4){
-            return new THREE.MeshStandardMaterial({color,metalness:metal,roughness:rough});
+          const material=(color,metal=0,rough=.4)=>
+            new THREE.MeshStandardMaterial({color,metalness:metal,roughness:rough});
+
+          function box(parent,w,h,d,x,y,z,m){
+            const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+            o.position.set(x,y,z);
+            o.castShadow=true;
+            o.receiveShadow=true;
+            parent.add(o);
+            return o;
           }
 
-          function box(parent,w,h,d,x,y,z,material){
-            const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
-            m.position.set(x,y,z);
-            m.castShadow=true;
-            m.receiveShadow=true;
-            parent.add(m);
-            return m;
+          function saveGeometry(){
+            originals=[];
+            car.updateMatrixWorld(true);
+            car.traverse(o=>{
+              if(o.isMesh && o.geometry.attributes.position){
+                o.geometry=o.geometry.clone();
+                originals.push({
+                  mesh:o,
+                  positions:o.geometry.attributes.position.array.slice()
+                });
+              }
+            });
+            updateBounds();
+          }
+
+          function updateBounds(){
+            car.updateMatrixWorld(true);
+            carBounds.setFromObject(car);
           }
 
           function makeCar(){
             car.clear();
-            wheels.length=0;
-            const body=mat(0xc91f25,.75,.24);
-            const glass=mat(0x142b3d,.65,.12);
-            const rubber=mat(0x101216,0,.85);
-            const metal=mat(0x9aa5ae,.85,.2);
+            wheels=[];
+            const red=material(0xc91f25,.7,.25);
+            const glass=material(0x142b3d,.6,.15);
+            const rubber=material(0x101216,0,.8);
+            const silver=material(0x9ba5ae,.8,.2);
 
-            box(car,4,.65,1.8,0,.85,0,body);
-            box(car,2.1,.85,1.55,.15,1.55,0,body);
+            box(car,4,.65,1.8,0,.85,0,red);
+            box(car,2.1,.85,1.55,.15,1.55,0,red);
             box(car,1.95,.68,1.48,.15,1.58,0,glass);
 
             for(const x of [-1.35,1.35]){
               for(const z of [-.96,.96]){
-                const wheel=new THREE.Mesh(
-                  new THREE.CylinderGeometry(.43,.43,.28,32),
-                  rubber
-                );
-                wheel.rotation.x=Math.PI/2;
-                wheel.position.set(x,.48,z);
-                wheel.castShadow=true;
-                car.add(wheel);
-                wheels.push(wheel);
-                const hub=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.29,24),metal);
+                const w=new THREE.Mesh(
+                  new THREE.CylinderGeometry(.43,.43,.28,32),rubber);
+                w.rotation.x=Math.PI/2;
+                w.position.set(x,.48,z);
+                w.castShadow=true;
+                car.add(w);
+                wheels.push(w);
+                const hub=new THREE.Mesh(
+                  new THREE.CylinderGeometry(.2,.2,.29,24),silver);
                 hub.rotation.x=Math.PI/2;
-                hub.position.copy(wheel.position);
+                hub.position.copy(w.position);
                 car.add(hub);
               }
             }
-
             for(const z of [-.55,.55]){
-              box(car,.12,.2,.18,2.02,.9,z,mat(0xfff0c0,.1,.2));
-              box(car,.12,.2,.18,-2.02,.9,z,mat(0xff2115,.1,.2));
+              box(car,.12,.2,.18,2.02,.9,z,material(0xfff0c0));
+              box(car,.12,.2,.18,-2.02,.9,z,material(0xff2115));
             }
-
             car.position.set(2,0,0);
-            car.traverse(o=>{
-              if(o.isMesh && o.geometry.attributes.position){
-                o.geometry=o.geometry.clone();
-                original.push({mesh:o,positions:o.geometry.attributes.position.array.slice()});
-              }
-            });
-            imported=false;
+            saveGeometry();
           }
           makeCar();
 
-          function setStatus(t){status.textContent=t}
+          function status(t){
+            document.getElementById('status').textContent=t;
+          }
+
+          // Aracın en sol noktası duvarın sağ yüzüne ulaşınca durdur.
+          function getSafeX(proposedX){
+            if(!wallEnabled)return proposedX;
+            updateBounds();
+            const localMin=carBounds.min.x-car.position.x;
+            const wallRight=wall.position.x+0.25;
+            const minimumCenter=wallRight-localMin;
+            return Math.max(proposedX,minimumCenter);
+          }
+
+          function moveCar(dx){
+            const oldX=car.position.x;
+            const nextX=getSafeX(oldX+dx);
+            car.position.x=nextX;
+            const hit=dx<0 && nextX>oldX+dx+0.0001;
+            if(hit && !crashed){
+              crashed=true;
+              speed=0;
+              damage=Math.min(100,damage+25);
+              deform();
+              status('ÇARPIŞMA! Duvar teması algılandı.');
+            }
+            return hit;
+          }
+
+          function deform(){
+            const amount=Math.min(1,damage/100);
+            for(const item of originals){
+              const p=item.mesh.geometry.attributes.position;
+              const a=p.array,base=item.positions;
+              for(let i=0;i<a.length;i+=3){
+                const x=base[i],y=base[i+1],z=base[i+2];
+                const front=Math.max(0,Math.min(1,(x+2)/1.1));
+                const local=Math.max(0,1-Math.sqrt((y-.8)**2+z*z));
+                a[i]=x-front*local*amount*.65;
+                a[i+1]=y-front*local*amount*.1;
+              }
+              p.needsUpdate=true;
+              item.mesh.geometry.computeVertexNormals();
+            }
+            document.getElementById('damage').textContent='Hasar: %'+Math.round(damage);
+            updateBounds();
+          }
+
+          window.crashTest=()=>{
+            if(crashed){
+              status('Önce aracı sıfırla.');
+              return;
+            }
+            speed=5;
+            status('Araç duvara doğru ilerliyor...');
+          };
 
           window.resetCar=()=>{
             car.position.set(2,0,0);
             car.rotation.set(0,0,0);
-            speed=0;damage=0;
-            original.forEach(item=>{
+            speed=0;
+            damage=0;
+            crashed=false;
+            originals.forEach(item=>{
               item.mesh.geometry.attributes.position.array.set(item.positions);
               item.mesh.geometry.attributes.position.needsUpdate=true;
               item.mesh.geometry.computeVertexNormals();
             });
             document.getElementById('damage').textContent='Hasar: %0';
-            setStatus('Araç sıfırlandı');
+            updateBounds();
+            status('Araç sıfırlandı.');
           };
 
-          window.cameraHome=()=>{
+          window.toggleWall=()=>{
+            wallEnabled=!wallEnabled;
+            wall.visible=wallEnabled;
+            status(wallEnabled?'Duvar aktif.':'Duvar devre dışı.');
+          };
+
+          window.homeCamera=()=>{
             camera.position.set(7,5,9);
             controls.target.set(0,1,0);
             controls.update();
-          };
-
-          window.toggleWire=()=>{
-            wire=!wire;
-            car.traverse(o=>{if(o.isMesh)o.material.wireframe=wire});
-          };
-
-          window.toggleBarrier=()=>{wall.visible=!wall.visible};
-
-          function deform(){
-            let amount=Math.min(1,damage/100);
-            original.forEach(item=>{
-              const p=item.mesh.geometry.attributes.position;
-              const a=p.array, base=item.positions;
-              for(let i=0;i<a.length;i+=3){
-                const x=base[i], y=base[i+1], z=base[i+2];
-                const front=Math.max(0,Math.min(1,(x+2)/1.1));
-                const local=Math.max(0,1-Math.sqrt((y-.8)**2+z*z));
-                a[i]=x-front*local*amount*.75;
-                a[i+1]=y-front*local*amount*.12;
-              }
-              p.needsUpdate=true;
-              item.mesh.geometry.computeVertexNormals();
-            });
-            document.getElementById('damage').textContent='Hasar: %'+Math.round(damage);
-          }
-
-          window.crashTest=()=>{
-            if(speed<.2)speed=0.9;
-            setStatus('ÇARPIŞMA SİMÜLASYONU!');
-            let start=performance.now();
-            function impact(){
-              let t=(performance.now()-start)/1000;
-              if(t<1.1){
-                car.position.x-=.085;
-                requestAnimationFrame(impact);
-              }else{
-                damage=Math.min(100,damage+35);
-                deform();
-                speed=0;
-                car.rotation.z=.035;
-                setStatus('Çarpışma tamamlandı • Hasar: '+Math.round(damage)+'%');
-              }
-            }
-            impact();
           };
 
           document.getElementById('file').addEventListener('change',e=>{
@@ -435,45 +428,47 @@ jobs:
             new GLTFLoader().load(url,gltf=>{
               scene.remove(car);
               car=gltf.scene;
-              car.scale.setScalar(1);
               car.position.set(2,0,0);
+              car.scale.setScalar(1);
               scene.add(car);
-              original.length=0;
-              car.traverse(o=>{
-                if(o.isMesh){
-                  o.castShadow=true;
-                  o.receiveShadow=true;
-                  o.geometry=o.geometry.clone();
-                  original.push({mesh:o,positions:o.geometry.attributes.position.array.slice()});
-                }
-              });
-              imported=true;
-              setStatus('3D model yüklendi: '+file.name);
+              saveGeometry();
+              wheels=[];
+              damage=0;
+              crashed=false;
+              status('Model yüklendi. Çarpışma sınırları hesaplandı.');
               URL.revokeObjectURL(url);
             },undefined,err=>{
-              setStatus('Model yüklenemedi. GLB dosyasını kontrol et.');
               console.error(err);
+              status('Model yüklenemedi.');
             });
           });
 
-          const drive=document.getElementById('drive');
-          let pressing=false;
-          drive.addEventListener('pointerdown',e=>{pressing=true;drive.setPointerCapture(e.pointerId)});
-          drive.addEventListener('pointerup',()=>pressing=false);
-          drive.addEventListener('pointercancel',()=>pressing=false);
+          const gasButton=document.getElementById('gas');
+          gasButton.addEventListener('pointerdown',e=>{
+            gas=true;
+            gasButton.setPointerCapture(e.pointerId);
+          });
+          gasButton.addEventListener('pointerup',()=>gas=false);
+          gasButton.addEventListener('pointercancel',()=>gas=false);
 
           let last=performance.now();
           function animate(now){
             requestAnimationFrame(animate);
             const dt=Math.min((now-last)/1000,.04);
             last=now;
-            if(pressing){
-              speed=Math.min(speed+dt*2,3);
-              car.position.x-=speed*dt;
-              wheels.forEach(w=>w.rotation.z-=speed*dt*2);
+
+            if(gas && !crashed){
+              speed=Math.min(speed+dt*3,5);
             }else{
-              speed=Math.max(0,speed-dt*.7);
+              speed=Math.max(0,speed-dt*1.5);
             }
+
+            if(speed>0 && !crashed){
+              const hit=moveCar(-speed*dt);
+              wheels.forEach(w=>w.rotation.z-=speed*dt*2);
+              if(hit)speed=0;
+            }
+
             controls.update();
             renderer.render(scene,camera);
           }
@@ -485,7 +480,7 @@ jobs:
             renderer.setSize(innerWidth,innerHeight);
           });
 
-          setStatus('Hazır • Ekranı sürükleyerek kamerayı döndür');
+          status('Hazır • Kamerayı sürükleyerek döndür.');
           </script>
           </body>
           </html>
@@ -494,10 +489,8 @@ jobs:
       - name: Build APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Verify APK
-        run: |
-          test -f app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+      - name: Check APK
+        run: test -f app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
